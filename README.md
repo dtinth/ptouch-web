@@ -75,6 +75,9 @@ batch pays this once.
 
 `printer.feedAndCut()` pushes out a label that `chain` kept inside.
 
+The printer feeds one blank dot between two labels, even with a `margin` of 0. If a picture must run on
+without a gap, print it as one long label.
+
 ## When something goes wrong
 
 Every failure is a `PTouchError` with a `code` for your program and a `message` for people.
@@ -149,6 +152,9 @@ import { encodeJob, parseStatus, tapeOfWidth } from 'ptouch-web/protocol'
 const bytes = encodeJob([label], { tape: tapeOfWidth(24) })
 ```
 
+For a batch, make one page at a time with `encodePage()`, and wait for the printer after each. It loses
+data that comes too early.
+
 ## Test without a printer
 
 The virtual printer is the other side of the protocol. It reads the bytes, answers like a printer,
@@ -169,15 +175,15 @@ It can also run out of tape, open its cover in the middle of a label, or go out 
 
 ## What is tested
 
-| Checked                                                          | How                        |
-| ---------------------------------------------------------------- | -------------------------- |
-| The bytes match the test pages in Brother's manual               | Unit test                  |
-| Batches, cuts, chain printing, errors, resuming                  | Virtual printer            |
-| Web Serial and WebUSB: split messages, stalls, lost connections  | Chromium with fake devices |
-| The core runs without a browser                                  | Node.js and Bun            |
-| Status messages from a real PT-P710BT are read correctly         | Recorded over Bluetooth    |
-| Direction, lengths, compression, batches and cuts on real tape   | PT-P710BT, over Bluetooth  |
-| **High resolution, chain printing, errors and USB on real tape** | **Not yet**                |
+| Checked                                                                         | How                        |
+| ------------------------------------------------------------------------------- | -------------------------- |
+| The bytes match the test pages in Brother's manual                              | Unit test                  |
+| Batches, cuts, chain printing, errors, resuming                                 | Virtual printer            |
+| Web Serial and WebUSB: split messages, stalls, lost connections                 | Chromium with fake devices |
+| The core runs without a browser                                                 | Node.js and Bun            |
+| Status messages from a real PT-P710BT are read correctly                        | Recorded over Bluetooth    |
+| Direction, lengths, compression, high resolution, batches and cuts on real tape | PT-P710BT, over Bluetooth  |
+| **Chain printing, errors and USB on real tape**                                 | **Not yet**                |
 
 The [test bench](https://dtinth.github.io/ptouch-web/) is a page with fourteen prints for a real
 printer. It shows what each one should look like. [Protocol notes](docs/protocol-notes.md) lists what

@@ -131,7 +131,7 @@ describe('print', () => {
     const progress: PrintProgress[] = []
     await printer.print(labels, { onProgress: (p) => progress.push(p) })
     expect(printed(device)).toEqual([[null], [labels[0]], [labels[1]], [labels[2]]])
-    expect(device.pieces.map((piece) => piece.length)).toEqual([174, 228, 328, 278])
+    expect(device.pieces.map((piece) => piece.length)).toEqual([174, 228, 329, 279])
     expect(device.violations).toEqual([])
     expect(progress.map((p) => `${p.index + 1}/${p.total} ${p.state}`)).toEqual([
       '1/3 sending',
@@ -157,6 +157,14 @@ describe('print', () => {
     const { device, printer } = await setup()
     await printer.print(labels, { cut: 'end' })
     expect(printed(device)).toEqual([[null, ...labels]])
+  })
+
+  it('leaves the same gap between labels as a real printer, but none before a job', async () => {
+    const { device, printer } = await setup()
+    await printer.print(labels, { margin: 0, cut: 'end' })
+    await printer.print(labels[0]!, { margin: 0 })
+    const lengths = device.pieces.map((piece) => piece.segments.map((segment) => segment.length))
+    expect(lengths).toEqual([[174, 200, 301, 251], [174], [200]])
   })
 
   it('leaves the last label inside with chain, and the next job pushes it out', async () => {

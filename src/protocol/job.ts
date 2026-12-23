@@ -77,8 +77,9 @@ export function encodePage(label: Bitmap, options: PageOptions): Uint8Array {
 }
 
 /**
- * A whole job as one block of bytes, for writing to a file or a raw port. `PTouchPrinter` sends one
- * page at a time instead, because Brother asks senders to wait for each page to finish.
+ * A whole job as one block of bytes, for writing to a file or a raw port. Send only short jobs this
+ * way: a real PT-P710BT printed garbage on the sixth label of a batch that came all at once.
+ * `PTouchPrinter` waits for each page to finish, as Brother asks.
  */
 export function encodeJob(
   labels: readonly Bitmap[],

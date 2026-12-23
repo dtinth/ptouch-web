@@ -9,6 +9,12 @@ import { LINE_BYTES, type Tape, tapeOfWidth } from '../protocol/tape.ts'
 export const HEAD_TO_CUTTER_DOTS = 174
 
 /**
+ * Blank tape that a real PT-P710BT feeds between two labels of one job, on top of their margins.
+ * Brother's manual doesn't mention it.
+ */
+export const LABEL_GAP_DOTS = 1
+
+/**
  * A part of a piece of tape: a printed label, or blank tape. Lengths are in normal dots (1/180 inch),
  * whatever the label's resolution is.
  */
@@ -17,6 +23,8 @@ export interface TapeSegment {
   readonly label: Bitmap | null
   /** Whether two dots of {@link label} along the tape are as long as one normal dot. */
   readonly highResolution: boolean
+  /** Blank dots before the first margin: {@link LABEL_GAP_DOTS} if it follows another label. */
+  readonly gap: number
   /** Blank dots before and after the label. */
   readonly margin: number
   /** Blank dots that the printer adds after the label, because it can't cut shorter tape. */
@@ -60,6 +68,14 @@ interface Settings {
   notify: boolean
 }
 
+interface Page {
+  lines: readonly Uint8Array[]
+  first: boolean
+  last: boolean
+  tape: Tape
+  settings: Settings
+}
+
 const DEFAULTS: Settings = {
   autoCut: false,
   mode: 0,
@@ -85,7 +101,7 @@ const FAULT_BITS: Partial<Record<PrinterFault, readonly [offset: number, bit: nu
  * PT-P710BT reads, answers with the same status messages, and keeps what would come out as
  * {@link pieces} of tape.
  *
- * It follows Brother's raster command reference. {@link violations} lists everything in the data
+ * It follows Brother's raster command reference, and what real prints showed. {@link violations} lists everything in the data
  * that the reference doesn't allow.
  */
 export class VirtualPrinter {
@@ -311,31 +327,25 @@ export class VirtualPrinter {
       this.break(failure.fault)
       return
     }
+    if (this.#printing) this.violations.push('A page was sent while the printer was printing')
     // The settings may change before a slow page is done, so keep the ones it was sent with.
-    const page = this.#print(
-      lines,
-      last,
-      this.#tape,
-      { ...this.#settings },
-      failure,
-      this.#printing,
-    )
-    this.#printing = page
-    void page.then(() => {
-      if (this.#printing === page) this.#printing = undefined
+    const settings = { ...this.#settings }
+    const page = { lines, first: index === 0, last, tape: this.#tape, settings }
+    const printing = this.#print(page, failure, this.#printing)
+    this.#printing = printing
+    void printing.then(() => {
+      if (this.#printing === printing) this.#printing = undefined
     })
   }
 
   async #print(
-    lines: readonly Uint8Array[],
-    last: boolean,
-    tape: Tape,
-    settings: Settings,
+    page: Page,
     failure: PageFailure | undefined,
     previous: Promise<void> | undefined,
   ): Promise<void> {
     if (previous) await previous
     if (this.#fault) return // the page before this one failed
+    const { lines, settings } = page
     if (settings.notify) this.#send(0x06, 0x01)
     const { msPerLine = 0 } = this.#options
     if (msPerLine > 0) {
@@ -347,7 +357,7 @@ export class VirtualPrinter {
       this.break(failure.fault)
       return
     }
-    this.#moveTape(lines, last, tape, settings)
+    this.#moveTape(page)
     this.pagesPrinted++
     if (!settings.notify) return
     this.#send(0x01, 0x01)
@@ -355,11 +365,18 @@ export class VirtualPrinter {
   }
 
   /** Works out where the tape is cut. */
-  #moveTape(lines: readonly Uint8Array[], last: boolean, tape: Tape, settings: Settings): void {
+  #moveTape({ lines, first, last, tape, settings }: Page): void {
     if (this.#blankAhead) {
       // The last cut left blank tape between the head and the cutter. It comes out first.
       const length = HEAD_TO_CUTTER_DOTS
-      this.#strip.push({ label: null, highResolution: false, margin: 0, padding: 0, length })
+      this.#strip.push({
+        label: null,
+        highResolution: false,
+        gap: 0,
+        margin: 0,
+        padding: 0,
+        length,
+      })
       this.#blankAhead = false
     }
     if (settings.autoCut) this.#cut(tape)
@@ -367,12 +384,13 @@ export class VirtualPrinter {
       const { highResolution } = settings
       const dotLength = highResolution ? 0.5 : 1
       const margin = settings.margin * dotLength
-      const printed = lines.length * dotLength + 2 * margin
+      const gap = first ? 0 : LABEL_GAP_DOTS
+      const printed = gap + lines.length * dotLength + 2 * margin
       const willBeCut = settings.autoCut || (last && !settings.chain)
       const alone = this.#strip.length === 0
       const padding = willBeCut && alone ? Math.max(0, HEAD_TO_CUTTER_DOTS - printed) : 0
       const label = bitmapFromRasterLines(lines, tape)
-      this.#strip.push({ label, highResolution, margin, padding, length: printed + padding })
+      this.#strip.push({ label, highResolution, gap, margin, padding, length: printed + padding })
     }
     if (last && !settings.chain) {
       this.#cut(tape)

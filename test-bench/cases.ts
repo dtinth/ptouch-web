@@ -183,7 +183,10 @@ export const CASES: TestCase[] = [
     id: 'garland',
     title: 'The garland',
     proves: 'A batch can come out as one strip with a single cut at the end.',
-    checks: ['Six flags on one strip.', 'The rope has no gaps.'],
+    checks: [
+      'Six flags on one strip.',
+      'The rope has a gap of one dot at every join. The printer adds it.',
+    ],
     steps: [
       {
         button: 'Print the garland',
@@ -300,13 +303,13 @@ export const CASES: TestCase[] = [
     id: 'impatient-garland',
     title: 'The impatient garland',
     proves:
-      'An experiment: all six flags go out at once. Print 9 waits after each flag, as Brother asks.',
+      'An experiment: all six flags go out at once. The other prints wait after each label, as Brother asks.',
     checks: [
-      'If the rope has no gaps, the waiting makes the gaps in print 9.',
-      'If the gaps are still there, the printer adds them between labels.',
-      'If the page shows an error instead, note it. The next print should work as usual.',
+      'The gaps are the same as in print 9, so the waiting doesn’t cause them.',
+      'The last flags may be garbled: the printer loses data that comes too early.',
+      'The next print works as usual.',
     ],
-    measurements: ['Gap in the rope, in dots (0 for none)'],
+    measurements: ['First garbled flag, if any'],
     steps: [
       {
         button: 'Print without waiting',

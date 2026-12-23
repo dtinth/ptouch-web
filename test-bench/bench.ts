@@ -181,7 +181,8 @@ export async function startBench(root: HTMLElement): Promise<void> {
         const bytes =
           failure || testCase.simulatedFailure
             ? ''
-            : sameTape(actual, expected[index]!) && actual.violations.length === 0
+            : sameTape(actual, expected[index]!) &&
+                String(actual.violations) === String(expected[index]!.violations)
               ? ' The bytes that went out draw exactly this picture.'
               : ' ⚠ The bytes that went out draw something else. Please copy the report.'
         const text = failure

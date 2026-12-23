@@ -39,12 +39,12 @@ function pieceView(piece: TapePiece, caption: string, zoom = 1): HTMLElement {
   const top = (piece.tape.widthDots - piece.tape.printableDots) / 2
   let x = 0
   context.fillStyle = 'black'
-  for (const { label, highResolution, margin, length } of piece.segments) {
+  for (const { label, highResolution, gap, margin, length } of piece.segments) {
     if (label) {
       const columns = highResolution ? 1 : 2
       for (const [i, dot] of label.data.entries()) {
         if (!dot) continue
-        const column = (x + margin) * 2 + (i % label.width) * columns
+        const column = (x + gap + margin) * 2 + (i % label.width) * columns
         context.fillRect(column, top + Math.floor(i / label.width), columns, 1)
       }
     }

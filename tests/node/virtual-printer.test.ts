@@ -13,7 +13,14 @@ describe('VirtualPrinter', () => {
     await settle()
     expect(printer.pagesPrinted).toBe(1)
     expect(printer.held).toEqual([
-      { label: blank(682, 128), highResolution: false, margin: 14, padding: 0, length: 710 },
+      {
+        label: blank(682, 128),
+        highResolution: false,
+        gap: 0,
+        margin: 14,
+        padding: 0,
+        length: 710,
+      },
     ])
     // The page was made for a PT-P750W.
     expect(printer.violations).toEqual(['ESC i A is not supported by the PT-P710BT'])
@@ -63,6 +70,8 @@ describe('VirtualPrinter', () => {
     printer.receive(encodeJob(labels, { tape }))
     await vi.waitFor(() => expect(printer.pagesPrinted).toBe(3))
     expect(printer.pieces.slice(1).map((piece) => piece.segments[0]!.label)).toEqual(labels)
+    const early = 'A page was sent while the printer was printing'
+    expect(printer.violations).toEqual([early, early])
   })
 
   it('refuses a job for another tape until it is repaired', async () => {
