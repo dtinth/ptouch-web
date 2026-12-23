@@ -5,6 +5,10 @@ updates:
     schedule: { interval: monthly }
     groups:
       development: { patterns: ['*'] }
+    ignore:
+      # These types should match the oldest Node.js that the library supports.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }

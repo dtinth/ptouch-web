@@ -161,7 +161,7 @@ It can also run out of tape, open its cover in the middle of a label, or go out 
 | Status messages from a real PT-P710BT are read correctly        | Recorded over Bluetooth    |
 | **Everything on real tape**                                     | **Not yet**                |
 
-The [test bench](test-bench) is a page with twelve prints for a real printer. It shows what each one
+The [test bench](https://dtinth.github.io/ptouch-web/) is a page with twelve prints for a real printer. It shows what each one
 should look like. [Protocol notes](docs/protocol-notes.md) lists what Brother's manual says, where
 real printers differ, and what is still unknown.
 
