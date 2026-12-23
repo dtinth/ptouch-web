@@ -9,10 +9,14 @@ Print labels on Brother P-touch printers from JavaScript, over Bluetooth or USB.
 - **A virtual printer.** Test your app, or show a preview, without using tape.
 
 > [!NOTE]
-> This is new, and it isn't on npm yet. The first prints on a real PT-P710BT came out right, and more
-> are under way: see [real-world testing](#real-world-testing).
+> This is new. The first prints on a real PT-P710BT came out right, and more are under way: see
+> [real-world testing](#real-world-testing). Releases on npm start at 0.1.0.
 
 ## Print a label
+
+```sh
+npm install ptouch-web
+```
 
 ```ts
 import { bitmapFromImageData, PTouchPrinter } from 'ptouch-web'

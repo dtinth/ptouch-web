@@ -37,3 +37,29 @@ test-bench/       a page for tests on a real printer
   manual.
 - **A bug in a real print** should become a test. Copy the test bench's report into the issue. It has
   everything that the printer said.
+
+## Release
+
+Releases come from the commit messages, by [release-please](https://github.com/googleapis/release-please).
+
+1. Push to `main` with [conventional commits](https://www.conventionalcommits.org).
+2. A pull request with the next version and its changelog opens, and stays up to date. Press **Approve
+   workflows to run** on it if you want to see the checks there. They run again after the merge.
+3. Merge it. After the checks pass, this makes the tag and the GitHub release, and publishes to npm.
+
+| Commit                       | Next version, before 1.0 |
+| ---------------------------- | ------------------------ |
+| `fix: …`                     | 0.1.0 → 0.1.1            |
+| `feat: …`, or `feat!: …`     | 0.1.0 → 0.2.0            |
+| `docs: …`, `ci: …`, and such | No release               |
+
+- **There is no npm token.** npm trusts `.github/workflows/release.yml` in this repository
+  ([trusted publishing](https://docs.npmjs.com/trusted-publishers)). If you rename that file, tell npm.
+- **If only the npm step fails**, run the failed job again. The tag and the release are already there.
+- **A new trust ends after 2 days without a release.** Then remove it, and add it again:
+
+  ```sh
+  npx npm@latest trust list ptouch-web
+  npx npm@latest trust revoke ptouch-web --id <id>
+  npx npm@latest trust github ptouch-web --file release.yml --repo dtinth/ptouch-web --allow-publish
+  ```
