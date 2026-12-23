@@ -9,8 +9,8 @@ Print labels on Brother P-touch printers from JavaScript, over Bluetooth or USB.
 - **A virtual printer.** Test your app, or show a preview, without using tape.
 
 > [!NOTE]
-> This is new, and it isn't on npm yet. The tests run against the virtual printer. The first prints on
-> a real PT-P710BT came out right, and more are under way: see [what is tested](#what-is-tested).
+> This is new, and it isn't on npm yet. The first prints on a real PT-P710BT came out right, and more
+> are under way: see [real-world testing](#real-world-testing).
 
 ## Print a label
 
@@ -104,12 +104,10 @@ try {
 
 Safari and every browser on iPhone and iPad can't do either. The page must use HTTPS or `localhost`.
 
-**Bluetooth on a Mac**
+**Bluetooth**
 
-1. Pair the printer in the Bluetooth settings.
-2. Press **Cancel** if the Mac offers to add it as a printer.
-3. Pick the port whose name starts with `cu.`
-4. If the printer doesn't answer, remove it from the Bluetooth settings and pair it again.
+- On a Mac, see [pair on a Mac](#pair-on-a-mac).
+- On other systems, it hasn't been tried yet.
 
 **USB**
 
@@ -118,6 +116,32 @@ Safari and every browser on iPhone and iPad can't do either. The page must use H
 
 The protocol is the one for the PT-P710BT, PT-P750W and PT-E550W. Only the PT-P710BT is a target so
 far. Features that it lacks, such as half cut, are left out.
+
+## Pair on a Mac
+
+Pair in macOS first, and then connect in Chrome.
+
+1. Turn the printer on, and pair it in the Bluetooth settings. If the Mac asks for a code, try `0000`.
+2. If the Mac offers to add it to Printers & Scanners, press **Cancel**.
+3. In Chrome, pick the port that starts with `cu.` and has the printer's name. The one that ends in
+   “Paired” didn't open when we tried it.
+
+<img src="docs/chrome-port-picker.webp" width="452" alt="Chrome's list of serial ports, with cu.PT-P710BT5676 selected">
+
+**If the printer doesn't answer**
+
+Remove it from the Bluetooth settings, and pair it again. You don't need to turn Bluetooth off. On the
+Mac we tested, this was needed each time the printer had been turned on. We don't know why.
+
+The Terminal can do it too, with [blueutil](https://github.com/toy/blueutil). Its `--unpair` is still
+experimental.
+
+```sh
+brew install blueutil
+blueutil --paired                 # shows the printer's address
+blueutil --unpair <address>
+blueutil --pair <address> 0000
+```
 
 ## Use it without a browser
 
@@ -173,21 +197,97 @@ device.violations // anything that Brother's manual doesn't allow
 
 It can also run out of tape, open its cover in the middle of a label, or go out of range.
 
-## What is tested
+## Automatic tests
 
-| Checked                                                                         | How                        |
-| ------------------------------------------------------------------------------- | -------------------------- |
-| The bytes match the test pages in Brother's manual                              | Unit test                  |
-| Batches, cuts, chain printing, errors, resuming                                 | Virtual printer            |
-| Web Serial and WebUSB: split messages, stalls, lost connections                 | Chromium with fake devices |
-| The core runs without a browser                                                 | Node.js and Bun            |
-| Status messages from a real PT-P710BT are read correctly                        | Recorded over Bluetooth    |
-| Direction, lengths, compression, high resolution, batches and cuts on real tape | PT-P710BT, over Bluetooth  |
-| **Chain printing, errors and USB on real tape**                                 | **Not yet**                |
+| Checked                                                         | How                        |
+| --------------------------------------------------------------- | -------------------------- |
+| The bytes match the test pages in Brother's manual              | Unit test                  |
+| Batches, cuts, chain printing, errors, resuming                 | Virtual printer            |
+| Web Serial and WebUSB: split messages, stalls, lost connections | Chromium with fake devices |
+| The core runs without a browser                                 | Node.js and Bun            |
+| Status messages from a real PT-P710BT are read correctly        | Recorded over Bluetooth    |
+
+## Real-world testing
 
 The [test bench](https://dtinth.github.io/ptouch-web/) is a page with fourteen prints for a real
-printer. It shows what each one should look like. [Protocol notes](docs/protocol-notes.md) lists what
-Brother's manual says, where real printers differ, and what is still unknown.
+printer. Seven have been tried so far, on a PT-P710BT with 24 mm third-party tape, from Chrome on a
+Mac over Bluetooth.
+
+**What works**
+
+- Direction, lengths, compression, batches and automatic cuts.
+- High resolution.
+
+**What to know**
+
+- **Labels in a batch have a gap.** The printer adds about one blank dot between two labels, even with
+  a `margin` of 0.
+- **Cuts land early.** On this printer they are about 4 to 6 dots (0.6 to 0.8 mm) early, and lean by
+  about 1 degree. Other software gives the same result on it, so it may be this one printer.
+- **The printer needs the library's pauses.** When six labels went out at once, the sixth was garbled.
+- **The finest lines are faint.** A line one high-resolution dot wide hardly shows.
+
+**Not reported yet**
+
+- Magic eye, twins, Thai text, flip-book, chain printing, the 20 cm label, and going on after an error.
+- Everything over USB.
+
+In each pair below, the top picture is what the virtual printer expected at that time, in the colors of
+the tape. The bottom one is a photo, cropped and straightened. Distances in the photos are estimates.
+Letters can differ a little, because each computer uses its own font.
+[Protocol notes](docs/protocol-notes.md) has the details.
+
+### Which way is up?
+
+The label isn't flipped or cut off, and the frame, one dot thick, is whole.
+
+![Expected: a label that says “This way up”, with a different shape in each corner](docs/real-world/compass-expected.png)
+![Photo: a label that says “This way up”, with a different shape in each corner](docs/real-world/compass-real.webp)
+
+### The paper piano
+
+Held against a real piano, the white keys are close enough. The test bench has since moved the black
+keys, to match one too.
+
+![Expected: one octave of piano keys with a ruler](docs/real-world/piano-expected.png)
+![Photo: one octave of piano keys with a ruler](docs/real-world/piano-real.webp)
+
+### The maze across the cuts
+
+Three labels in one batch. The left end of labels 2 and 3 shows the early cut, and then the gap.
+
+![Expected: a maze over three labels](docs/real-world/maze-expected.png)
+![Photo: a maze over three labels](docs/real-world/maze-real.webp)
+
+### The cutter's staircase
+
+Each bar starts one dot further in, so the bars at an edge show how far off the cut is.
+
+![Expected: three labels with numbered bars at both ends](docs/real-world/staircase-expected.png)
+![Photo: three labels with numbered bars at both ends](docs/real-world/staircase-real.webp)
+
+### The garland
+
+One strip without cuts. The rope still has a gap at every join.
+
+![Expected: six flags on a rope that spell “ptouch”](docs/real-world/garland-expected.png)
+![Photo: six flags on a rope that spell “ptouch”](docs/real-world/garland-real.webp)
+
+### The eye test
+
+Normal resolution on the left, high resolution on the right. Both labels are equally long. Stripes 3 and
+4 are one high-resolution dot wide on the right.
+
+![Expected: two labels with an eye and four blocks of stripes](docs/real-world/eye-test-expected.png)
+![Photo: two labels with an eye and four blocks of stripes](docs/real-world/eye-test-real.webp)
+
+### The impatient garland
+
+An experiment that the library doesn't do: all six labels went out without waiting. The gaps stay, and
+the last flag is garbled.
+
+![Expected: six flags on a rope that spell “nowait”](docs/real-world/impatient-garland-expected.png)
+![Photo: six flags on a rope that spell “nowait”](docs/real-world/impatient-garland-real.webp)
 
 ## Credits
 

@@ -42,9 +42,27 @@ project says so. Those claims haven't been checked here.
 | Doesn't say that an error can stick           | A wrong-tape error stays until the power button is pressed                                                                                                 | Reported by [ptouch-swift](https://github.com/realtomkwok/ptouch-swift) | Says so in the message               |
 | Doesn't mention Bluetooth                     | The first connection after a pause often fails                                                                                                             | Reported by [ptouch](https://github.com/fjanicki/ptouch)                | Tries to open the port twice         |
 | Doesn't mention a gap between labels          | A batch has a blank gap of about one dot at every label change, with and without a cut, even with a margin of 0, and also when all labels are sent at once | Seen                                                                    | The virtual printer adds the gap     |
-| Asks to wait for each page                    | Six pages sent at once printed garbage on the sixth, and stray dots on the fifth. The cause may be a full buffer                                           | Seen                                                                    | Waits for each page                  |
+| Asks to wait for each page                    | Six pages sent at once printed garbage on the sixth, and stray dots on the fifth.                                                                          | Seen                                                                    | Waits for each page                  |
 | Doesn't say which models have high resolution | The PT-P710BT has it, at the right length. A line one high-resolution dot wide looks faint                                                                 | Seen                                                                    | Offers `highResolution`              |
 | Has no figure for how exact a cut is          | Cuts land up to about 6 dots (0.8 mm) early, and lean by about 1 degree. This may be this one printer                                                      | Seen                                                                    | Nothing yet                          |
+
+## Readings from the first prints
+
+Read from photos of a PT-P710BT with 24 mm third-party tape, on 2026-12-24. Give or take a dot. The
+[photos](../README.md#real-world-testing) are in the README.
+
+- **Blank tape at the start:** it is cut off as its own piece, as the virtual printer expects.
+- **Margins of a single label:** about 3 mm at the end that comes out first and 1 mm at the other, for
+  margins of 2 mm. So both cuts are about 1 mm early.
+- **Cuts in a batch:** about 5 to 6 dots early between labels 1 and 2, and about 4 between 2 and 3. The
+  start of a label shows the end of the one before it.
+- **Lean:** about 1 degree, the same way at every cut.
+- **Gap:** at every label change, and nowhere else. The printer also stops to cut in the middle of a
+  label, and leaves no gap there.
+- **No blank line is sent:** a batch of black labels with a margin of 0 has exactly its own raster
+  lines in every page, compressed or not.
+- **Without waiting:** six labels of 180 lines, sent as one block. Stray dots start near the end of the
+  fifth label, and the sixth is garbled. The cause isn't known.
 
 ## Still unknown
 
