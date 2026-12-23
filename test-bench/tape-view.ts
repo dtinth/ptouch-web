@@ -54,7 +54,7 @@ function pieceView(piece: TapePiece, caption: string, zoom = 1): HTMLElement {
   const text = document.createElement('figcaption')
   text.textContent = isBlank ? `blank, ${caption}` : caption
   canvas.setAttribute('role', 'img')
-  canvas.setAttribute('aria-label', `Expected piece of tape, ${text.textContent}`)
+  canvas.setAttribute('aria-label', `Piece of tape, ${text.textContent}`)
   figure.append(canvas, text)
   return figure
 }

@@ -41,6 +41,9 @@ ul {
   margin: 0;
   max-width: 65ch;
 }
+a {
+  color: var(--accent);
+}
 button,
 input {
   font: inherit;

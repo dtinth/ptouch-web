@@ -7,15 +7,16 @@ pnpm install
 pnpm exec playwright install chromium
 ```
 
-| Command                 | What it does                                                       |
-| ----------------------- | ------------------------------------------------------------------ |
-| `pnpm test`             | Runs the tests in Node.js and in Chromium, and watches for changes |
-| `pnpm check`            | Checks format, lint and types                                      |
-| `pnpm fix`              | Fixes format and lint                                              |
-| `pnpm build`            | Builds the package into `dist`                                     |
-| `pnpm smoke`            | Uses the built package the way an app would                        |
-| `pnpm dev`              | Opens the test bench                                               |
-| `pnpm build:test-bench` | Builds the test bench into one HTML file                           |
+| Command               | What it does                                                       |
+| --------------------- | ------------------------------------------------------------------ |
+| `pnpm test`           | Runs the tests in Node.js and in Chromium, and watches for changes |
+| `pnpm check`          | Checks format, lint and types                                      |
+| `pnpm fix`            | Fixes format and lint                                              |
+| `pnpm build`          | Builds the package into `dist`                                     |
+| `pnpm smoke`          | Uses the built package the way an app would                        |
+| `pnpm dev`            | Opens the test bench                                               |
+| `pnpm dev:playground` | Opens the playground                                               |
+| `pnpm build:pages`    | Builds the test bench (one HTML file) and the playground           |
 
 - Set `CHROMIUM_PATH` to use your own Chromium.
 - If an old corepack can't find `pnpm.cjs`, use `npx pnpm@12` instead of `pnpm`.
@@ -29,6 +30,7 @@ src/connection.ts what a connection must provide
 src/io/           Web Serial and WebUSB
 src/virtual/      the printer's side of the protocol
 test-bench/       a page for tests on a real printer
+playground/       a page to try the library: the code runs in a worker, the connection stays outside
 ```
 
 - **`src/protocol`, `src/virtual` and the core know no browser and no Node.js.** `pnpm check` fails

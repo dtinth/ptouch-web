@@ -1,0 +1,94 @@
+main {
+  max-width: 1400px;
+}
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin-top: 8px;
+}
+.editor {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: #1d1c1a;
+  color-scheme: light;
+  font-size: 0.875rem;
+}
+.editor .cm-editor {
+  max-height: 45vh;
+}
+.editor .cm-scroller {
+  font-family: ui-monospace, monospace;
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px 32px;
+  margin-top: 24px;
+}
+@media (min-width: 900px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .editor .cm-editor {
+    max-height: 75vh;
+  }
+  .output {
+    position: sticky;
+    top: 16px;
+  }
+}
+.code,
+.output {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  align-self: start;
+  gap: 12px;
+  min-width: 0;
+}
+.settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.settings .field {
+  display: grid;
+  gap: 2px;
+  font-size: 0.875rem;
+}
+select {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: light-dark(#fff, #242320);
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+}
+.output h2 {
+  margin-top: 8px;
+  font-size: 1rem;
+}
+.output pre {
+  max-height: 220px;
+  margin: 0;
+}
+.console:empty::before {
+  content: 'Nothing yet. console.log() writes here.';
+  color: var(--soft);
+}
+.problem {
+  white-space: pre-line;
+}
+.problem:empty {
+  display: none;
+}
+.pieces {
+  min-height: 145px;
+}
+.pieces.old {
+  opacity: 0.45;
+}

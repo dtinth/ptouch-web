@@ -9,7 +9,7 @@ export default defineConfig({
   root: 'test-bench',
   // One HTML file, so that the test bench also works when it is opened from a disk.
   plugins: [viteSingleFile()],
-  build: { outDir: '../dist-test-bench', emptyOutDir: true },
+  build: { outDir: '../dist-pages', emptyOutDir: true },
   pack: {
     entry: {
       index: 'src/index.ts',
@@ -55,6 +55,6 @@ export default defineConfig({
   fmt: { semi: false, singleQuote: true, printWidth: 100, ignorePatterns: ['CHANGELOG.md'] },
   lint: {
     options: { typeAware: true, typeCheck: true },
-    ignorePatterns: ['dist', 'dist-test-bench'],
+    ignorePatterns: ['dist', 'dist-pages'],
   },
 })

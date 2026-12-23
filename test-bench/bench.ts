@@ -14,6 +14,7 @@ const PAGE = `
   <header>
     <h1>ptouch-web test bench</h1>
     <p>Print each label and compare it with its picture. The pictures come from a simulated printer that reads the same bytes. Load 24 mm tape.</p>
+    <p><a href="./playground/">Try the library in the playground</a></p>
   </header>
   <section class="connect">
     <div class="buttons">

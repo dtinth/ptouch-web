@@ -34,7 +34,7 @@ jobs:
         env:
           CHROMIUM_PATH: /usr/bin/google-chrome
       - run: pnpm build
-      - run: pnpm build:test-bench
+      - run: pnpm build:pages
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package
@@ -42,7 +42,7 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: dist-test-bench
+          path: dist-pages
 
   runtimes:
     name: ${{ matrix.runtime }}

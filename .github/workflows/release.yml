@@ -16,8 +16,8 @@ jobs:
   checks:
     uses: ./.github/workflows/ci.yml
 
-  test-bench:
-    name: Publish the test bench
+  pages:
+    name: Publish the test bench and the playground
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
