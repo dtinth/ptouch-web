@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { packBits, rasterLines, tapeOfWidth } from '../../src/protocol/index.ts'
 import { magicEye } from '../../test-bench/art/bird.ts'
 import { makeMaze } from '../../test-bench/art/maze.ts'
+import { piano } from '../../test-bench/art/simple.ts'
 import { startBench } from '../../test-bench/bench.ts'
 import { CASES } from '../../test-bench/cases.ts'
 import { predict } from '../../test-bench/session.ts'
@@ -42,6 +43,19 @@ describe('the expected pictures', () => {
     const lines = rasterLines(magicEye(), tapeOfWidth(24)!).map(packBits)
     const longest = lines.filter((line) => line.length === 17)
     expect(longest.length / lines.length).toBeGreaterThan(0.9)
+  })
+
+  it('spaces the black piano keys like a real piano: 12 equal notes to an octave', () => {
+    const { width, data } = piano()
+    const row = [...data.subarray(60 * width, 61 * width)].join('')
+    // The lines between white keys are only two dots wide.
+    const keys = [...row.matchAll(/1{20,}/g)].map(({ index, 0: { length } }) => [index, length])
+    const note = 164.5 / 12 / (25.4 / 180) // an octave is 164.5 mm
+    expect(keys).toHaveLength(5)
+    for (const [i, position] of [1, 3, 6, 8, 10].entries()) {
+      expect(Math.abs(keys[i]![0]! - position * note)).toBeLessThan(2)
+      expect(Math.abs(keys[i]![1]! - note)).toBeLessThan(3)
+    }
   })
 
   it('has one way through the maze', () => {
@@ -99,6 +113,17 @@ describe('the page', () => {
     button('[data-connect="simulated"]').click()
     expect(await run('cliffhanger', 0)).toBe('The cover is open. (cover-open)')
     expect(await run('cliffhanger', 1)).toMatch(/^Printed in [\d.]+ s\.$/)
+  })
+
+  it('keeps the results after a reload', async () => {
+    button('#piano input[type=radio]').click()
+    const note = root.querySelectorAll<HTMLInputElement>('#piano input:not([type=radio])')[0]!
+    note.value = '160.5'
+    note.dispatchEvent(new Event('input'))
+    await startBench(root) // what a reload does
+    expect(root.querySelector<HTMLInputElement>('#piano input[type=radio]')!.checked).toBe(true)
+    const restored = root.querySelector<HTMLInputElement>('#piano input:not([type=radio])')!
+    expect(restored.value).toBe('160.5')
   })
 
   it('puts everything into the report', async () => {

@@ -26,7 +26,7 @@ export function compass(): Bitmap {
   })
 }
 
-/** Seven white piano keys at their real width, with a ruler and raster line numbers. */
+/** One octave of a piano at its real size, with a ruler and raster line numbers. */
 export function piano(): Bitmap {
   const keyWidth = mmToDots(235) / 10 // white keys are 23.5 mm apart
   const width = Math.ceil(keyWidth * 7) + 1
@@ -40,9 +40,10 @@ export function piano(): Bitmap {
     c.fillRect(0, 32, width, 2)
     c.fillRect(0, 110, width, 2)
     for (let key = 0; key <= 7; key++) c.fillRect(Math.round(key * keyWidth), 32, 2, 80)
-    for (const key of [1, 2, 4, 5, 6]) {
-      const black = mmToDots(13.7)
-      c.fillRect(Math.round(key * keyWidth - black / 2), 32, black, 44)
+    // At the back of the keys, the 12 notes of an octave are equally wide.
+    const noteWidth = (keyWidth * 7) / 12
+    for (const note of [1, 3, 6, 8, 10]) {
+      c.fillRect(Math.round(note * noteWidth), 32, Math.round(noteWidth), 44)
     }
     for (const [key, name] of Array.from('CDEFGAB').entries()) {
       write(c, name, Math.round((key + 0.5) * keyWidth), 94, 22)
