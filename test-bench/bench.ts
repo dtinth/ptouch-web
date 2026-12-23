@@ -1,6 +1,7 @@
 import { PTouchPrinter, type PrinterConnection } from '../src/index.ts'
 import { isSerialSupported, requestSerialConnection } from '../src/io/web-serial.ts'
 import { isUsbSupported, requestUsbConnection } from '../src/io/web-usb.ts'
+import { MAX_CUT_OFFSET } from '../src/protocol/index.ts'
 import { VirtualPrinter } from '../src/virtual/index.ts'
 import { CASES, type StepContext, type TestCase } from './cases.ts'
 import { Log, statusSummary } from './log.ts'
@@ -137,16 +138,27 @@ export async function startBench(root: HTMLElement): Promise<void> {
     }
   }
 
-  const addCase = (testCase: TestCase, expected: Outcome[]) => {
+  const addCase = async (testCase: TestCase) => {
     const result = (results[testCase.id] ??= emptyResult())
+    const cutOffset = () => result.cutOffset ?? testCase.cutOffset ?? 0
+    let expected = await predict(testCase, cutOffset())
     const view = caseView(testCase, expected, result, () => saveResults(results))
+    view.offsetInput?.addEventListener('change', async () => {
+      const { valueAsNumber, validity } = view.offsetInput!
+      if (validity.valid && !Number.isNaN(valueAsNumber)) result.cutOffset = valueAsNumber
+      view.offsetInput!.value = String(cutOffset())
+      saveResults(results)
+      expected = await predict(testCase, cutOffset())
+      view.showExpected(expected)
+    })
     let context: Pick<StepContext, 'memory'> = { memory: {} }
     for (const [index, button] of view.stepButtons.entries()) {
       button.addEventListener('click', async () => {
         const step = testCase.steps[index]!
-        const label = `${testCase.title} › ${step.button}`
+        const setting = testCase.cutOffset === undefined ? '' : `, cut offset ${cutOffset()}`
+        const label = `${testCase.title} › ${step.button}${setting}`
         if (index === 0) {
-          shadow.reset()
+          shadow.reset(cutOffset())
           context = { memory: {} }
         }
         failNext = index === 0 ? testCase.simulatedFailure?.page : undefined
@@ -166,6 +178,7 @@ export async function startBench(root: HTMLElement): Promise<void> {
             },
             ...context,
             options: {
+              cutOffset: cutOffset(),
               onProgress: ({ index: at, total, state }) => {
                 view.progress.textContent = `Label ${at + 1} of ${total}: ${state}`
               },
@@ -194,7 +207,7 @@ export async function startBench(root: HTMLElement): Promise<void> {
         view.progress.classList.toggle('bad', failure !== undefined && !wantsFailure)
         log.add(text)
         for (const violation of actual.violations) log.add(`⚠ ${violation}`)
-        result.runs.push(`${step.button} (${KIND_NAMES[kind!]}): ${text}`)
+        result.runs.push(`${step.button} (${KIND_NAMES[kind!]}${setting}): ${text}`)
         saveResults(results)
         busy = false
         showStatus()
@@ -231,7 +244,9 @@ export async function startBench(root: HTMLElement): Promise<void> {
 
   log.add(navigator.userAgent)
   await document.fonts.ready
-  for (const testCase of CASES) addCase(testCase, await predict(testCase))
+  for (const testCase of CASES) await addCase(testCase)
+  // The browser looked for the case in the address before it was there.
+  document.getElementById(location.hash.slice(1))?.scrollIntoView()
   if (!isSerialSupported() && !isUsbSupported()) {
     say('This browser can’t reach a printer. Use Chrome or Edge on a computer.', true)
   }
@@ -242,6 +257,8 @@ interface CaseView {
   element: HTMLElement
   stepButtons: HTMLButtonElement[]
   progress: HTMLElement
+  offsetInput: HTMLInputElement | undefined
+  showExpected: (expected: Outcome[]) => void
 }
 
 function caseView(
@@ -254,16 +271,36 @@ function caseView(
   element.id = testCase.id
   element.append(el('h2', testCase.title), el('p', testCase.proves, 'proves'))
 
+  const pictures = testCase.steps.map(() => el('div', '', 'pictures'))
+  const showExpected = (outcomes: Outcome[]) => {
+    for (const [index, { pieces, held, error }] of outcomes.entries()) {
+      const views: HTMLElement[] = [tapeView(pieces, held)]
+      if (error) views.unshift(el('p', `Expected message: ${errorText(error)}`, 'note'))
+      if (testCase.zoom) views.push(closeUp(pieces, testCase.zoom))
+      pictures[index]!.replaceChildren(...views)
+    }
+  }
+  showExpected(expected)
+
+  let offsetInput: HTMLInputElement | undefined
+  if (testCase.cutOffset !== undefined) {
+    offsetInput = el('input')
+    offsetInput.type = 'number'
+    offsetInput.min = String(-MAX_CUT_OFFSET)
+    offsetInput.max = String(MAX_CUT_OFFSET)
+    offsetInput.value = String(result.cutOffset ?? testCase.cutOffset)
+    const label = el('label', 'Cut offset, in dots', 'offset field')
+    label.append(offsetInput)
+    element.append(label)
+  }
+
   const stepButtons = testCase.steps.map((step, index) => {
     const button = el('button', step.button)
     button.dataset['step'] = String(index)
-    const { pieces, held, error } = expected[index]!
     const row = el('div', '', 'step')
     row.append(button)
     if (step.note) row.append(el('p', step.note, 'note'))
-    if (error) row.append(el('p', `Expected message: ${errorText(error)}`, 'note'))
-    row.append(tapeView(pieces, held))
-    if (testCase.zoom) row.append(closeUp(pieces, testCase.zoom))
+    row.append(pictures[index]!)
     element.append(row)
     return button
   })
@@ -304,7 +341,7 @@ function caseView(
   field('Note', result.note, (value) => (result.note = value))
 
   element.append(progress, checks, form)
-  return { element, stepButtons, progress }
+  return { element, stepButtons, progress, offsetInput, showExpected }
 }
 
 function report(

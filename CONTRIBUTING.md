@@ -17,7 +17,8 @@ pnpm exec playwright install chromium
 | `pnpm dev`              | Opens the test bench                                               |
 | `pnpm build:test-bench` | Builds the test bench into one HTML file                           |
 
-Set `CHROMIUM_PATH` to use your own Chromium.
+- Set `CHROMIUM_PATH` to use your own Chromium.
+- If an old corepack can't find `pnpm.cjs`, use `npx pnpm@12` instead of `pnpm`.
 
 ## How it fits together
 

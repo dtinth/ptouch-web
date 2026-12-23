@@ -2,6 +2,8 @@
 export const HEAD_DOTS = 128
 /** Bytes in one uncompressed raster line. */
 export const LINE_BYTES = HEAD_DOTS / 8
+/** Tape between the print head and the cutter: 24.5 mm. Nothing shorter can be cut off. */
+export const HEAD_TO_CUTTER_DOTS = 174
 /** Dots per inch, both across and along the tape. */
 export const DPI = 180
 /** Dots per inch along the tape in high resolution. Across the tape it stays at {@link DPI}. */

@@ -3,10 +3,7 @@ import { bitmapFromRasterLines } from '../protocol/job.ts'
 import type { Bitmap } from '../protocol/bitmap.ts'
 import { unpackBits } from '../protocol/packbits.ts'
 import type { PrinterFault } from '../protocol/status.ts'
-import { LINE_BYTES, type Tape, tapeOfWidth } from '../protocol/tape.ts'
-
-/** Tape between the print head and the cutter: 24.5 mm. Nothing shorter can be cut off. */
-export const HEAD_TO_CUTTER_DOTS = 174
+import { HEAD_TO_CUTTER_DOTS, LINE_BYTES, type Tape, tapeOfWidth } from '../protocol/tape.ts'
 
 /**
  * Blank tape that a real PT-P710BT feeds between two labels of one job, on top of their margins.
@@ -48,6 +45,12 @@ export interface VirtualPrinterOptions {
   msPerLine?: number
   /** Lets a label fail. Called when a page is about to print, with its position from 0. */
   failPage?: (index: number) => PageFailure | undefined
+  /**
+   * Makes the printer cut this many dots before the end of a label, as a real one may do. If this is
+   * negative, it cuts that far into the next label. `LabelOptions.cutOffset` with the same number
+   * corrects it. Default: 0.
+   */
+  cutsEarlyBy?: number
   /** Called with every piece of tape that is cut off. */
   onPiece?: (piece: TapePiece) => void
 }
@@ -126,6 +129,10 @@ export class VirtualPrinter {
   #strip: TapeSegment[] = []
   /** Whether only blank tape lies between the print head and the cutter. */
   #blankAhead = true
+  /** Blank dots that already passed the cutter position of the next job, because of a late cut. */
+  #fedAhead = 0
+  /** Dots of the next label that must still leave the print head before a late cut. */
+  #lateCut: number | undefined
   #printing: Promise<void> | undefined
 
   constructor(options: VirtualPrinterOptions = {}) {
@@ -140,7 +147,7 @@ export class VirtualPrinter {
 
   /** Tape that chain printing left inside, uncut. */
   get held(): readonly TapeSegment[] {
-    return this.#strip
+    return this.#blankAhead ? [] : this.#strip
   }
 
   /** Swaps the tape cassette. `null` takes it out. */
@@ -366,44 +373,57 @@ export class VirtualPrinter {
 
   /** Works out where the tape is cut. */
   #moveTape({ lines, first, last, tape, settings }: Page): void {
+    const { autoCut, chain, highResolution } = settings
+    const { cutsEarlyBy = 0 } = this.#options
+    const isLastCut = last && !chain
     if (this.#blankAhead) {
       // The last cut left blank tape between the head and the cutter. It comes out first.
-      const length = HEAD_TO_CUTTER_DOTS
-      this.#strip.push({
-        label: null,
-        highResolution: false,
-        gap: 0,
-        margin: 0,
-        padding: 0,
-        length,
-      })
+      this.#feed(blankTape(HEAD_TO_CUTTER_DOTS - this.#fedAhead), tape)
+      this.#fedAhead = 0
       this.#blankAhead = false
     }
-    if (settings.autoCut) this.#cut(tape)
+    const alone = autoCut || this.#strip.length === 0
+    if (autoCut) this.#cut(tape, cutsEarlyBy)
     if (lines.length > 0) {
-      const { highResolution } = settings
       const dotLength = highResolution ? 0.5 : 1
       const margin = settings.margin * dotLength
       const gap = first ? 0 : LABEL_GAP_DOTS
       const printed = gap + lines.length * dotLength + 2 * margin
-      const willBeCut = settings.autoCut || (last && !settings.chain)
-      const alone = this.#strip.length === 0
+      const willBeCut = autoCut || isLastCut
       const padding = willBeCut && alone ? Math.max(0, HEAD_TO_CUTTER_DOTS - printed) : 0
       const label = bitmapFromRasterLines(lines, tape)
-      this.#strip.push({ label, highResolution, gap, margin, padding, length: printed + padding })
+      const length = printed + padding
+      this.#feed({ label, highResolution, gap, margin, padding, length }, tape)
     }
-    if (last && !settings.chain) {
-      this.#cut(tape)
+    if (isLastCut) {
+      if (cutsEarlyBy < 0) {
+        this.#fedAhead = -cutsEarlyBy
+        this.#feed(blankTape(this.#fedAhead), tape)
+      }
+      this.#cut(tape, Math.max(0, cutsEarlyBy))
       this.#blankAhead = true
     }
   }
 
-  #cut(tape: Tape): void {
-    if (this.#strip.length === 0) return
-    const segments = this.#strip
-    this.#strip = []
-    const length = segments.reduce((sum, segment) => sum + segment.length, 0)
-    const piece: TapePiece = { tape, segments, length }
+  /** Moves tape past the print head, and does a late cut when it is due. */
+  #feed(segment: TapeSegment, tape: Tape): void {
+    this.#strip.push(segment)
+    if (this.#lateCut === undefined) return
+    const beyond = segment.length - segment.gap - this.#lateCut
+    this.#lateCut = undefined
+    this.#cut(tape, beyond)
+  }
+
+  /** Cuts the tape this many dots before the part that is at the print head. */
+  #cut(tape: Tape, before: number): void {
+    if (before < 0) {
+      this.#lateCut = -before
+      return
+    }
+    const [segments, rest] = splitTape(this.#strip, lengthOf(this.#strip) - before)
+    if (segments.length === 0) return
+    this.#strip = rest
+    const piece: TapePiece = { tape, segments, length: lengthOf(segments) }
     this.pieces.push(piece)
     this.#options.onPiece?.(piece)
   }
@@ -425,6 +445,56 @@ export class VirtualPrinter {
     if (offset !== undefined && bit !== undefined) status[offset]! |= bit
     this.#outbox.push(status)
   }
+}
+
+const blankTape = (length: number): TapeSegment => ({
+  label: null,
+  highResolution: false,
+  gap: 0,
+  margin: 0,
+  padding: 0,
+  length,
+})
+
+const lengthOf = (segments: readonly TapeSegment[]): number =>
+  segments.reduce((sum, segment) => sum + segment.length, 0)
+
+/** Splits tape `at` dots from its start. */
+function splitTape(
+  segments: readonly TapeSegment[],
+  at: number,
+): [before: TapeSegment[], after: TapeSegment[]] {
+  const before: TapeSegment[] = []
+  const after: TapeSegment[] = []
+  let start = 0
+  for (const segment of segments) {
+    const split = Math.min(Math.max(at - start, 0), segment.length)
+    if (split === segment.length) before.push(segment)
+    else if (split === 0) after.push(segment)
+    else {
+      before.push(cropSegment(segment, 0, split))
+      after.push(cropSegment(segment, split, segment.length))
+    }
+    start += segment.length
+  }
+  return [before, after]
+}
+
+/** A part of a segment. Its blank dots become a part of the label. */
+function cropSegment(segment: TapeSegment, from: number, to: number): TapeSegment {
+  const { label, highResolution, gap, margin } = segment
+  if (!label) return blankTape(to - from)
+  const columns = highResolution ? 2 : 1
+  const width = (to - from) * columns
+  const skipped = (from - gap - margin) * columns
+  const data = new Uint8Array(width * label.height)
+  for (let i = 0; i < data.length; i++) {
+    const x = (i % width) + skipped
+    if (x >= 0 && x < label.width) data[i] = label.data[Math.floor(i / width) * label.width + x]!
+  }
+  if (!data.includes(1)) return blankTape(to - from)
+  const cropped = { width, height: label.height, data }
+  return { label: cropped, highResolution, gap: 0, margin: 0, padding: 0, length: to - from }
 }
 
 /** Whole lengths of the `ESC i` commands, by their third byte. */

@@ -117,6 +117,7 @@ button:disabled {
   gap: 12px;
   min-width: 0;
   counter-increment: case;
+  scroll-margin-top: 150px;
 }
 .cases h2::before {
   content: counter(case) '. ';
@@ -130,6 +131,18 @@ button:disabled {
   justify-items: start;
   gap: 8px;
   min-width: 0;
+}
+.pictures {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.offset {
+  display: grid;
+  gap: 2px;
+  justify-self: start;
+  font-size: 0.875rem;
 }
 .tape {
   display: flex;

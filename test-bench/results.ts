@@ -3,6 +3,7 @@ export interface Result {
   verdict: '' | 'pass' | 'fail'
   note: string
   measurements: Record<string, string>
+  cutOffset?: number
   /** One line for every run: when, how, and what the page saw. */
   runs: string[]
 }

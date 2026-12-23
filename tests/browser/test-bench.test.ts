@@ -47,6 +47,13 @@ describe('the expected pictures', () => {
     },
   )
 
+  it('shows whole staircases when the cut offset is right', async () => {
+    const staircase = CASES.find(({ id }) => id === 'staircase')!
+    const [{ pieces } = { pieces: [] }] = await predict(staircase, 5)
+    // The first label starts later, because the tape before it is cut early too.
+    expect(pieces.map((piece) => piece.length)).toEqual([169, 265, 261, 261])
+  })
+
   it('hides something in the magic eye that packing makes longer', () => {
     const lines = rasterLines(magicEye(), tapeOfWidth(24)!).map(packBits)
     const longest = lines.filter((line) => line.length === 17)
@@ -191,6 +198,27 @@ describe('the page', () => {
     expect(root.querySelector<HTMLInputElement>('#piano input[type=radio]')!.checked).toBe(true)
     const restored = root.querySelector<HTMLInputElement>('#piano input:not([type=radio])')!
     expect(restored.value).toBe('160.5')
+  })
+
+  it('prints the staircase with the cut offset from its box', async () => {
+    const input = () => root.querySelector<HTMLInputElement>('#staircase .offset input')!
+    const lengths = () =>
+      [...root.querySelectorAll('#staircase figcaption')].map((each) => each.textContent)
+    expect(input().value).toBe('5')
+    const before = lengths()
+    input().value = '4'
+    input().dispatchEvent(new Event('change'))
+    await vi.waitFor(() => expect(lengths()).not.toEqual(before))
+
+    button('[data-connect="simulated"]').click()
+    expect(await run('staircase')).toMatch(/draw exactly this picture/)
+    expect(root.querySelector('pre')!.textContent).toContain('Print the staircases, cut offset 4')
+
+    await startBench(root) // what a reload does
+    expect(input().value).toBe('4')
+    input().value = '99'
+    input().dispatchEvent(new Event('change'))
+    expect(input().value).toBe('4')
   })
 
   it('puts everything into the report', async () => {

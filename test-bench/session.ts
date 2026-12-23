@@ -35,10 +35,17 @@ class Observer {
   }
 }
 
-/** Runs a whole case on a simulated printer: this is the expected result of each step. */
-export async function predict(testCase: TestCase): Promise<Outcome[]> {
+/**
+ * Runs a whole case on a simulated printer: this is the expected result of each step. That printer
+ * cuts early by as much as the case corrects.
+ */
+export async function predict(
+  testCase: TestCase,
+  cutOffset = testCase.cutOffset ?? 0,
+): Promise<Outcome[]> {
   let failed = false
   const device = new VirtualPrinter({
+    cutsEarlyBy: cutOffset,
     failPage: (index) => {
       if (failed || index !== testCase.simulatedFailure?.page) return undefined
       failed = true
@@ -50,7 +57,7 @@ export async function predict(testCase: TestCase): Promise<Outcome[]> {
   const sender = new AtOnceSender(connection, 20)
   const printer = await PTouchPrinter.open(connection, { onStatus: sender.onStatus })
   const sendAtOnce = (job: Uint8Array) => sender.send(job)
-  const context: StepContext = { printer, sendAtOnce, options: {}, memory: {} }
+  const context: StepContext = { printer, sendAtOnce, options: { cutOffset }, memory: {} }
   const outcomes: Outcome[] = []
   for (const step of testCase.steps) {
     let error: unknown
@@ -86,8 +93,8 @@ export class Shadow {
   }
 
   /** Forgets everything. Call this before a case starts. */
-  reset(): void {
-    this.#observer = new Observer(new VirtualPrinter())
+  reset(cutOffset = 0): void {
+    this.#observer = new Observer(new VirtualPrinter({ cutsEarlyBy: cutOffset }))
   }
 
   async take(): Promise<Outcome> {

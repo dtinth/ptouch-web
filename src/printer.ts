@@ -5,9 +5,10 @@ import { requestStatus } from './protocol/commands.ts'
 import {
   checkLabel,
   encodeFeedAndCut,
-  encodePage,
+  encodePages,
   encodeReset,
   type LabelOptions,
+  LIMITS,
 } from './protocol/job.ts'
 import { type PrinterFault, type PrinterStatus, StatusReader } from './protocol/status.ts'
 import type { Tape } from './protocol/tape.ts'
@@ -147,6 +148,12 @@ export class PTouchPrinter {
     // Check the whole batch first, so that a bad label can't stop a job halfway.
     for (const label of labels) checkLabel(label, tape, options)
 
+    // A negative cut offset that is longer than the margin leaves the end of a label to the next page.
+    const { cut = 'each', highResolution = false, cutOffset = 0 } = options
+    const { margin = LIMITS[highResolution ? 'high' : 'normal'].defaultMargin } = options
+    const endsLate = cut === 'each' && -cutOffset * (highResolution ? 2 : 1) > margin
+
+    const pages = encodePages(labels, { ...options, tape })
     let resumeFrom = 0
     for (const [index, label] of labels.entries()) {
       if (signal?.aborted) {
@@ -156,9 +163,9 @@ export class PTouchPrinter {
       const timeout = printTimeout(label.width)
       const context = (): PTouchErrorOptions => ({ resumeFrom })
       onProgress?.({ index, total, state: 'sending' })
-      await this.#send(encodePage(label, { ...options, tape, index, total }), timeout, context())
+      await this.#send(pages.next().value!, timeout, context())
       await this.#waitForPage(timeout, context(), () => {
-        resumeFrom = index
+        resumeFrom = endsLate ? Math.max(0, index - 1) : index
         onProgress?.({ index, total, state: 'printing' })
       }).catch((error: unknown) => {
         // The label may have started since `context()` ran, so give the newest position.

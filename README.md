@@ -73,6 +73,7 @@ batch pays this once.
 | `chain`          | `false`  | Keeps the last label inside. The next job pushes it out, with no blank tape.          |
 | `margin`         | `14`     | Blank dots before and after each label. 14 dots are 2 mm. In high resolution, 28 are. |
 | `highResolution` | `false`  | Prints 360 dots per inch along the tape.                                              |
+| `cutOffset`      | `0`      | Dots to correct the cuts by: see [correct the cuts](#correct-the-cuts).               |
 | `compress`       | `true`   | Sends less data.                                                                      |
 | `signal`         |          | An `AbortSignal` that stops the job before its next label.                            |
 | `onProgress`     |          | Called when a label is sent, prints, and is done.                                     |
@@ -81,6 +82,25 @@ batch pays this once.
 
 The printer feeds one blank dot between two labels, even with a `margin` of 0. If a picture must run on
 without a gap, print it as one long label.
+
+### Correct the cuts
+
+A printer may cut a little too early. Then each label loses its end, which shows up at the start of the
+next one. Measure how much, and set it as `cutOffset`:
+
+1. Open the [test bench](https://dtinth.github.io/ptouch-web/#staircase), and print the cutter's
+   staircase with a cut offset of 0.
+2. At the right end of label 1, find the last bar that touches the edge. Its number is the offset.
+3. Print it again with that offset, to check.
+
+```ts
+await printer.print([one, two, three], { cutOffset: 5 })
+```
+
+- The unit is 1/180 inch, in high resolution too. If a printer cuts late, use a negative number.
+- Keep `margin` at least as long as the offset. With less, the first label starts with a bit of blank
+  tape, and the gap between two labels falls inside the second one.
+- A cut that leans still leans.
 
 ## When something goes wrong
 
@@ -180,7 +200,7 @@ import { encodeJob, parseStatus, tapeOfWidth } from 'ptouch-web/protocol'
 const bytes = encodeJob([label], { tape: tapeOfWidth(24) })
 ```
 
-For a batch, make one page at a time with `encodePage()`, and wait for the printer after each. It loses
+For a batch, take one page at a time from `encodePages()`, and wait for the printer after each. It loses
 data that comes too early.
 
 ## Test without a printer
@@ -228,6 +248,7 @@ Mac over Bluetooth.
   a `margin` of 0.
 - **Cuts land early.** On this printer they are about 4 to 6 dots (0.6 to 0.8 mm) early, and lean by
   about 1 degree. Other software gives the same result on it, so it may be this one printer.
+  [`cutOffset`](#correct-the-cuts) is made for this, and hasn't been tried on a real printer yet.
 - **The printer needs the library's pauses.** When six labels went out at once, the sixth was garbled.
 - **The finest lines are faint.** A line one high-resolution dot wide hardly shows.
 

@@ -18,7 +18,7 @@ import {
 
 export interface StepContext {
   printer: PTouchPrinter
-  options: Pick<PrintOptions, 'onProgress' | 'signal'>
+  options: Pick<PrintOptions, 'onProgress' | 'signal' | 'cutOffset'>
   /** Sends a whole job as it is, without waiting between its labels. */
   sendAtOnce: (job: Uint8Array) => Promise<void>
   /** Kept between the steps of one case. */
@@ -44,6 +44,8 @@ export interface TestCase {
   steps: Step[]
   /** Also shows the labels this many times larger, for details that are too small to see. */
   zoom?: number
+  /** Shows a box for the cut offset, with this number in it. */
+  cutOffset?: number
   /** Makes the simulated printer fail here, as the person is asked to do with the real one. */
   simulatedFailure?: { page: number }
 }
@@ -151,9 +153,11 @@ export const CASES: TestCase[] = [
     title: "The cutter's staircase",
     proves: 'How far off each cut is, to one dot (0.14 mm). No margins.',
     checks: [
-      'At each end, find the last bar that touches the cut edge, and read its number. 0 is a perfect cut.',
-      'If no bar touches, the cut left blank tape or a part of the next label.',
+      'At the right end of label 1 or 2, find the last bar that touches the cut edge. With a cut offset of 0, its number is the offset to use.',
+      'With the right offset, only the bars at 0 touch the edges, and no label shows a part of another. Label 1 still starts with some blank tape.',
+      'The cut can lean, so look at the middle of the tape.',
     ],
+    cutOffset: 5,
     measurements: ['Label 1: left, right', 'Label 2: left, right', 'Label 3: left, right'],
     steps: [
       {

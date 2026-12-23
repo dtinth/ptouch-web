@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
+  type Bitmap,
+  type LabelOptions,
   bitmapFromRasterLines,
   commands,
   encodeJob,
-  encodePage,
+  encodePages,
   rasterLines,
   TAPES,
   tapeOfWidth,
@@ -49,16 +51,19 @@ describe("against the test page in Brother's manual", () => {
 
   it('sends the same raster data as the whole page that the manual shows', () => {
     const driverRaster = DRIVER_PAGE_P750W.subarray(indexOf(DRIVER_PAGE_P750W, hex('4D 02')))
-    const page = encodePage(blank(682, 128), { tape, index: 0, total: 2 })
+    const [page] = [...encodePages([blank(682, 128), blank(682, 128)], { tape })] as [Uint8Array]
     const ourRaster = page.subarray(indexOf(page, hex('4D 02')))
     // The driver writes the first blank line in the long form.
     expect(ourRaster).toEqual(swap(driverRaster, hex('47 02 00 F1 00'), hex('5A')))
   })
 })
 
-describe('encodePage', () => {
-  const page = (options = {}) =>
-    encodePage(blank(100, 128), { tape, index: 0, total: 1, ...options })
+function onlyPage(label: Bitmap, options: LabelOptions = {}): Uint8Array {
+  return [...encodePages([label], { tape, ...options })][0]!
+}
+
+describe('encodePages', () => {
+  const page = (options = {}) => onlyPage(blank(100, 128), options)
 
   it('cuts after each label by default', () => {
     expect(indexOf(page(), commands.autoCut(true))).toBeGreaterThan(0)
@@ -89,7 +94,7 @@ describe('encodePage', () => {
   })
 
   it('makes a very short label as long as Brother allows', () => {
-    const bytes = encodePage(blank(1, 128), { tape, index: 0, total: 1, margin: 0 })
+    const bytes = onlyPage(blank(1, 128), { margin: 0 })
     expect(bytes.subarray(-32)).toEqual(hex('5A*31 1A'))
   })
 
@@ -99,15 +104,18 @@ describe('encodePage', () => {
     ['too much length', blank(7059, 128), {}, /7087 dots long/],
     ['a negative margin', blank(100, 128), { margin: -1 }, /margin/],
     ['a margin over 127 mm', blank(100, 128), { margin: 901 }, /margin/],
+    ['a cut offset over 31 dots', blank(100, 128), { cutOffset: -32 }, /-31 to 31 whole dots/],
+    ['a cut offset between dots', blank(100, 128), { cutOffset: 1.5 }, /whole dots/],
+    ['no room for the cut offset', blank(7058, 128), { cutOffset: 1 }, /7087 dots long.*offset/],
     ['missing dots', { width: 100, height: 128, data: new Uint8Array(5) }, {}, /5 dots/],
   ])('refuses a label with %s', (_, label, options, message) => {
-    expect(() => encodePage(label, { tape, index: 0, total: 1, ...options })).toThrow(message)
+    expect(() => onlyPage(label, options)).toThrow(message)
   })
 })
 
 describe('high resolution', () => {
   const page = (width: number, options = {}) =>
-    encodePage(blank(width, 128), { tape, index: 0, total: 1, highResolution: true, ...options })
+    onlyPage(blank(width, 128), { highResolution: true, ...options })
 
   it('turns the mode on next to chain printing', () => {
     expect(indexOf(page(100), hex('1B 69 4B 48'))).toBeGreaterThan(0)

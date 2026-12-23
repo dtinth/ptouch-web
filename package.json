@@ -39,7 +39,7 @@
     "check": "vp check && tsc -p tsconfig.core.json",
     "dev": "vp dev",
     "fix": "vp check --fix",
-    "prepack": "pnpm build",
+    "prepack": "vp pack",
     "smoke": "node scripts/smoke.mjs",
     "test": "vp test"
   },

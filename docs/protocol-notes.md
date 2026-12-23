@@ -56,6 +56,9 @@ Read from photos of a PT-P710BT with 24 mm third-party tape, on 2026-12-24. Give
   margins of 2 mm. So both cuts are about 1 mm early.
 - **Cuts in a batch:** about 5 to 6 dots early between labels 1 and 2, and about 4 between 2 and 3. The
   start of a label shows the end of the one before it.
+- **What `cutOffset` does about it:** it ends each page that many lines later than its label. The gap
+  between two pages moves along. The blank tape at the start is cut early too, and no data can change
+  that. So the first label keeps that much more blank tape at its start, unless its margin takes it up.
 - **Lean:** about 1 degree, the same way at every cut.
 - **Gap:** at every label change, and nowhere else. The printer also stops to cut in the middle of a
   label, and leaves no gap there.
