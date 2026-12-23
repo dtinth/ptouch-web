@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { bitmapFromImageData, dotsToMm, mmToDots, padBitmap, tapeOfWidth } from '../../src/index.ts'
+import {
+  bitmapFromImageData,
+  dotsToMm,
+  HIGH_RESOLUTION_DPI,
+  mmToDots,
+  padBitmap,
+  tapeOfWidth,
+} from '../../src/index.ts'
 import { draw } from './fixtures.ts'
 
 describe('bitmapFromImageData', () => {
@@ -39,6 +46,8 @@ describe('sizes', () => {
   it('converts between millimetres and dots', () => {
     expect(mmToDots(25.4)).toBe(180)
     expect(dotsToMm(180)).toBeCloseTo(25.4)
+    expect(mmToDots(25.4, HIGH_RESOLUTION_DPI)).toBe(360)
+    expect(dotsToMm(360, HIGH_RESOLUTION_DPI)).toBeCloseTo(25.4)
   })
 
   it('refuses a tape that does not exist', () => {

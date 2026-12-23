@@ -3,6 +3,15 @@ import type { TapePiece } from '../src/virtual/index.ts'
 
 const mm = (dots: number) => `${dotsToMm(dots).toFixed(1)} mm`
 
+/** Shows printed pieces much larger than they really are, one below the other. */
+export function closeUp(pieces: readonly TapePiece[], zoom: number): HTMLElement {
+  const list = document.createElement('div')
+  list.className = 'tape close-up'
+  const printed = pieces.filter((piece) => piece.segments.some((segment) => segment.label))
+  list.append(...printed.map((piece) => pieceView(piece, `${zoom} times larger`, zoom)))
+  return list
+}
+
 /** Shows pieces of tape about as large as they really are. */
 export function tapeView(pieces: readonly TapePiece[], held: TapePiece | undefined): HTMLElement {
   const list = document.createElement('div')
@@ -16,24 +25,28 @@ export function tapeView(pieces: readonly TapePiece[], held: TapePiece | undefin
   return list
 }
 
-function pieceView(piece: TapePiece, caption: string): HTMLElement {
+function pieceView(piece: TapePiece, caption: string, zoom = 1): HTMLElement {
   const figure = document.createElement('figure')
   const canvas = document.createElement('canvas')
-  canvas.width = piece.length
+  // Two columns for every normal dot, so that high resolution fits too.
+  canvas.width = piece.length * 2
   canvas.height = piece.tape.widthDots
-  canvas.style.width = `${dotsToMm(piece.length)}mm`
+  canvas.style.width = `${dotsToMm(piece.length) * zoom}mm`
+  canvas.style.height = `${dotsToMm(piece.tape.widthDots) * zoom}mm`
   const context = canvas.getContext('2d')!
   context.fillStyle = 'white'
   context.fillRect(0, 0, canvas.width, canvas.height)
   const top = (piece.tape.widthDots - piece.tape.printableDots) / 2
   let x = 0
-  for (const { label, margin, length } of piece.segments) {
+  context.fillStyle = 'black'
+  for (const { label, highResolution, margin, length } of piece.segments) {
     if (label) {
-      const image = context.createImageData(label.width, label.height)
+      const columns = highResolution ? 1 : 2
       for (const [i, dot] of label.data.entries()) {
-        image.data.set(dot ? [0, 0, 0, 255] : [255, 255, 255, 255], i * 4)
+        if (!dot) continue
+        const column = (x + margin) * 2 + (i % label.width) * columns
+        context.fillRect(column, top + Math.floor(i / label.width), columns, 1)
       }
-      context.putImageData(image, x + margin, top)
     }
     x += length
   }

@@ -145,7 +145,7 @@ export class PTouchPrinter {
     if (total === 0) return
     const tape = await this.#prepare()
     // Check the whole batch first, so that a bad label can't stop a job halfway.
-    for (const label of labels) checkLabel(label, tape, options.margin)
+    for (const label of labels) checkLabel(label, tape, options)
 
     let resumeFrom = 0
     for (const [index, label] of labels.entries()) {

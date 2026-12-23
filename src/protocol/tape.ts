@@ -4,6 +4,8 @@ export const HEAD_DOTS = 128
 export const LINE_BYTES = HEAD_DOTS / 8
 /** Dots per inch, both across and along the tape. */
 export const DPI = 180
+/** Dots per inch along the tape in high resolution. Across the tape it stays at {@link DPI}. */
+export const HIGH_RESOLUTION_DPI = 360
 
 /** A TZe tape size. */
 export interface Tape {
@@ -40,11 +42,11 @@ export function tapeOfWidth(widthMm: number): Tape {
 }
 
 /** Converts a length along the tape to dots. */
-export function mmToDots(mm: number): number {
-  return Math.round((mm * DPI) / 25.4)
+export function mmToDots(mm: number, dpi = DPI): number {
+  return Math.round((mm * dpi) / 25.4)
 }
 
 /** Converts dots along the tape to millimetres. */
-export function dotsToMm(dots: number): number {
-  return (dots * 25.4) / DPI
+export function dotsToMm(dots: number, dpi = DPI): number {
+  return (dots * 25.4) / dpi
 }

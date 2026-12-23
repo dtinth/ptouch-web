@@ -1,6 +1,7 @@
 import { type PrinterConnection, PTouchError, PTouchPrinter } from '../src/index.ts'
 import { type TapePiece, VirtualPrinter } from '../src/virtual/index.ts'
 import type { StepContext, TestCase } from './cases.ts'
+import { AtOnceSender } from './send-at-once.ts'
 
 export interface Outcome {
   /** Pieces that come out in this step. */
@@ -45,8 +46,11 @@ export async function predict(testCase: TestCase): Promise<Outcome[]> {
     },
   })
   const observer = new Observer(device)
-  const printer = await PTouchPrinter.open(device.connect())
-  const context: StepContext = { printer, options: {}, memory: {} }
+  const connection = device.connect()
+  const sender = new AtOnceSender(connection, 20)
+  const printer = await PTouchPrinter.open(connection, { onStatus: sender.onStatus })
+  const sendAtOnce = (job: Uint8Array) => sender.send(job)
+  const context: StepContext = { printer, sendAtOnce, options: {}, memory: {} }
   const outcomes: Outcome[] = []
   for (const step of testCase.steps) {
     let error: unknown

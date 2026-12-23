@@ -9,11 +9,14 @@ for the PT-E550W, PT-P750W and PT-P710BT. Page and section numbers below are fro
 - **Orientation** (p. 19 and 20): the first raster line is the left end of the label. The highest bit
   of the first byte is the top dot.
 - **Print areas** (2.3.5): the table in [`tape.ts`](../src/protocol/tape.ts).
-- **Lengths**: margins of 14 to 900 dots, and labels of 31 to 7086 dots with their
-  margins.
+- **Lengths** (2.3.3 and 2.3.4): margins of 14 to 900 dots, and labels of 31 to 7086 dots with their
+  margins. In high resolution, margins of 28 to 1800 dots, and labels of 60 to 14172 dots.
+- **High resolution** (2.3.1, and `ESC i K` bit 6 on p. 37): 360 dpi along the tape and 180 dpi across
+  it. The manual marks half cut as "not used in PT-P710BT". It has no such note for high resolution.
 - **One page at a time** (p. 40 to 44): send a page, wait for "printing", "printing completed" and
   "receiving", then send the next.
 - **Resuming** (p. 40 to 44): start again from the last page that reported "printing".
+- **Short labels** (2.3.4): tape under 24.5 mm comes out as 24.5 mm, with the blank part after the label.
 - **Compression**: a line that packs to more than 16 bytes goes as one 17-byte literal run. An empty
   line is a single `Z`.
 
@@ -31,21 +34,21 @@ for the PT-E550W, PT-P750W and PT-P710BT. Page and section numbers below are fro
 "Seen" means recorded on the PT-P710BT that this library was made for. "Reported" means that another
 project says so. Those claims haven't been checked here.
 
-| The manual                                   | A real printer                                             | Source                                                                  | What the library does                |
-| -------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------ |
-| Leaves out the PT-P710BT's model number      | It is `0x76`                                               | Seen                                                                    | Names the model                      |
-| Shows one status message at a time           | Two can arrive in one read, and one can be split           | Seen (joined)                                                           | Rebuilds messages from the stream    |
-| Has a flag for an open cover                 | An open cover can look like missing tape                   | Reported by [ptouch-swift](https://github.com/realtomkwok/ptouch-swift) | Says "No tape, or the cover is open" |
-| Doesn't say that an error can stick          | A wrong-tape error stays until the power button is pressed | Reported by [ptouch-swift](https://github.com/realtomkwok/ptouch-swift) | Says so in the message               |
-| Makes tape under 24.5 mm come out as 24.5 mm | The blank tape is added after the label, up to about 25 mm | Reported by [BrotherKeeper](https://github.com/jkrauska/BrotherKeeper)  | The virtual printer adds it there    |
-| Doesn't mention Bluetooth                    | The first connection after a pause often fails             | Reported by [ptouch](https://github.com/fjanicki/ptouch)                | Tries to open the port twice         |
+| The manual                              | A real printer                                                                                                  | Source                                                                  | What the library does                         |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------- |
+| Leaves out the PT-P710BT's model number | It is `0x76`                                                                                                    | Seen                                                                    | Names the model                               |
+| Shows one status message at a time      | Two can arrive in one read, and one can be split                                                                | Seen (joined)                                                           | Rebuilds messages from the stream             |
+| Has a flag for an open cover            | An open cover can look like missing tape                                                                        | Reported by [ptouch-swift](https://github.com/realtomkwok/ptouch-swift) | Says "No tape, or the cover is open"          |
+| Doesn't say that an error can stick     | A wrong-tape error stays until the power button is pressed                                                      | Reported by [ptouch-swift](https://github.com/realtomkwok/ptouch-swift) | Says so in the message                        |
+| Doesn't mention Bluetooth               | The first connection after a pause often fails                                                                  | Reported by [ptouch](https://github.com/fjanicki/ptouch)                | Tries to open the port twice                  |
+| Doesn't mention a gap between labels    | A batch has a blank gap of about one dot at every label change, with and without a cut, even with a margin of 0 | Seen                                                                    | Nothing yet. The data has no blank line there |
+| Has no figure for how exact a cut is    | Cuts land up to about 6 dots (0.8 mm) early, and lean by about 1 degree. This may be this one printer           | Seen                                                                    | Nothing yet                                   |
 
 ## Still unknown
 
 The [test bench](../test-bench) is made to find these out.
 
-- Whether the blank tape at the start of a job is cut off as its own piece.
-- Whether cuts between short labels in a batch land where they should.
-- Whether margins of 0 work, and how far off the cuts are.
+- Whether the gap between labels comes from the printer, or from waiting for each label to finish.
+- Whether high resolution prints at the right length, and how fine it really gets.
 - How many pieces `feedAndCut()` makes.
 - Whether WebUSB works with the PT-P710BT on a Mac.

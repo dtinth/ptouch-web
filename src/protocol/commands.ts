@@ -56,8 +56,16 @@ export function printInformation({ tapeCode, lines, firstPage }: PrintInformatio
 /** "Various mode settings": whether to cut after each page. */
 export const autoCut = (on: boolean): Uint8Array => bytes(ESC, 0x69, 0x4d, on ? 0x40 : 0)
 
-/** "Advanced mode settings": with chain printing, the last label isn't fed out or cut. */
-export const chainPrinting = (on: boolean): Uint8Array => bytes(ESC, 0x69, 0x4b, on ? 0 : 0x08)
+export interface AdvancedModes {
+  /** With chain printing, the last label isn't fed out or cut. */
+  chain: boolean
+  /** Twice as many raster lines for the same length of tape. */
+  highResolution: boolean
+}
+
+/** "Advanced mode settings". */
+export const advancedModes = ({ chain, highResolution }: AdvancedModes): Uint8Array =>
+  bytes(ESC, 0x69, 0x4b, (chain ? 0 : 0x08) | (highResolution ? 0x40 : 0))
 
 /** "Specify margin amount": blank dots before and after each label. */
 export const margin = (dots: number): Uint8Array =>

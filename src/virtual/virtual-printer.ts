@@ -8,10 +8,15 @@ import { LINE_BYTES, type Tape, tapeOfWidth } from '../protocol/tape.ts'
 /** Tape between the print head and the cutter: 24.5 mm. Nothing shorter can be cut off. */
 export const HEAD_TO_CUTTER_DOTS = 174
 
-/** A part of a piece of tape: a printed label, or blank tape. */
+/**
+ * A part of a piece of tape: a printed label, or blank tape. Lengths are in normal dots (1/180 inch),
+ * whatever the label's resolution is.
+ */
 export interface TapeSegment {
   /** What is printed, without the margins, or `null` for blank tape. */
   readonly label: Bitmap | null
+  /** Whether two dots of {@link label} along the tape are as long as one normal dot. */
+  readonly highResolution: boolean
   /** Blank dots before and after the label. */
   readonly margin: number
   /** Blank dots that the printer adds after the label, because it can't cut shorter tape. */
@@ -49,6 +54,7 @@ interface Settings {
   autoCut: boolean
   mode: number
   chain: boolean
+  highResolution: boolean
   margin: number
   compressed: boolean
   notify: boolean
@@ -58,6 +64,7 @@ const DEFAULTS: Settings = {
   autoCut: false,
   mode: 0,
   chain: true,
+  highResolution: false,
   margin: 0,
   compressed: false,
   notify: true,
@@ -239,6 +246,7 @@ export class VirtualPrinter {
         break
       case 0x4b: // K: advanced modes
         settings.chain = (value & 0x08) === 0
+        settings.highResolution = (value & 0x40) !== 0
         break
       case 0x64: // d: margin
         settings.margin = value + input[4]! * 256
@@ -304,7 +312,18 @@ export class VirtualPrinter {
       return
     }
     // The settings may change before a slow page is done, so keep the ones it was sent with.
-    this.#printing = this.#print(lines, last, this.#tape, { ...this.#settings }, failure)
+    const page = this.#print(
+      lines,
+      last,
+      this.#tape,
+      { ...this.#settings },
+      failure,
+      this.#printing,
+    )
+    this.#printing = page
+    void page.then(() => {
+      if (this.#printing === page) this.#printing = undefined
+    })
   }
 
   async #print(
@@ -313,7 +332,10 @@ export class VirtualPrinter {
     tape: Tape,
     settings: Settings,
     failure: PageFailure | undefined,
+    previous: Promise<void> | undefined,
   ): Promise<void> {
+    if (previous) await previous
+    if (this.#fault) return // the page before this one failed
     if (settings.notify) this.#send(0x06, 0x01)
     const { msPerLine = 0 } = this.#options
     if (msPerLine > 0) {
@@ -321,7 +343,6 @@ export class VirtualPrinter {
     } else {
       await Promise.resolve()
     }
-    this.#printing = undefined
     if (failure) {
       this.break(failure.fault)
       return
@@ -338,18 +359,20 @@ export class VirtualPrinter {
     if (this.#blankAhead) {
       // The last cut left blank tape between the head and the cutter. It comes out first.
       const length = HEAD_TO_CUTTER_DOTS
-      this.#strip.push({ label: null, margin: 0, padding: 0, length })
+      this.#strip.push({ label: null, highResolution: false, margin: 0, padding: 0, length })
       this.#blankAhead = false
     }
     if (settings.autoCut) this.#cut(tape)
     if (lines.length > 0) {
-      const { margin } = settings
-      const printed = lines.length + 2 * margin
+      const { highResolution } = settings
+      const dotLength = highResolution ? 0.5 : 1
+      const margin = settings.margin * dotLength
+      const printed = lines.length * dotLength + 2 * margin
       const willBeCut = settings.autoCut || (last && !settings.chain)
       const alone = this.#strip.length === 0
       const padding = willBeCut && alone ? Math.max(0, HEAD_TO_CUTTER_DOTS - printed) : 0
       const label = bitmapFromRasterLines(lines, tape)
-      this.#strip.push({ label, margin, padding, length: printed + padding })
+      this.#strip.push({ label, highResolution, margin, padding, length: printed + padding })
     }
     if (last && !settings.chain) {
       this.#cut(tape)

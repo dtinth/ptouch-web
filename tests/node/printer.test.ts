@@ -117,6 +117,15 @@ describe('print', () => {
     expect(device.violations).toEqual([])
   })
 
+  it('prints in high resolution', async () => {
+    const { device, printer } = await setup()
+    const long = noise(8000, 128) // too long for normal resolution
+    await expect(printer.print(long)).rejects.toThrow(RangeError)
+    await printer.print(long, { highResolution: true })
+    expect(device.pieces.at(-1)).toMatchObject({ length: 4028, segments: [{ label: long }] })
+    expect(device.violations).toEqual([])
+  })
+
   it('prints a batch as one job, with one blank lead-in', async () => {
     const { device, printer } = await setup()
     const progress: PrintProgress[] = []

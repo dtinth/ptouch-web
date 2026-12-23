@@ -1,10 +1,12 @@
 import type { PrintOptions, PTouchPrinter } from '../src/index.ts'
 import { PTouchError } from '../src/index.ts'
+import { encodeJob } from '../src/protocol/index.ts'
 import { FRAME_COUNT, flipBookFrame, magicEye } from './art/bird.ts'
 import { mazeLabels } from './art/maze.ts'
 import {
   chart,
   compass,
+  eyeTest,
   pennant,
   PENNANT_COUNT,
   piano,
@@ -17,6 +19,8 @@ import {
 export interface StepContext {
   printer: PTouchPrinter
   options: Pick<PrintOptions, 'onProgress' | 'signal'>
+  /** Sends a whole job as it is, without waiting between its labels. */
+  sendAtOnce: (job: Uint8Array) => Promise<void>
   /** Kept between the steps of one case. */
   memory: { resumeFrom?: number }
 }
@@ -38,6 +42,8 @@ export interface TestCase {
   /** Things to write down. */
   measurements?: string[]
   steps: Step[]
+  /** Also shows the labels this many times larger, for details that are too small to see. */
+  zoom?: number
   /** Makes the simulated printer fail here, as the person is asked to do with the real one. */
   simulatedFailure?: { page: number }
 }
@@ -261,6 +267,59 @@ export const CASES: TestCase[] = [
         note: 'Close the cover first. If the printer still reports an error, press its power button once.',
         run: ({ printer, options, memory }) =>
           printer.print(story().slice(memory.resumeFrom ?? 0), options),
+      },
+    ],
+  },
+  {
+    id: 'eye-test',
+    title: 'The eye test',
+    proves:
+      'High resolution: twice the dots along the tape, for the same length. Two separate jobs.',
+    checks: [
+      'Both labels are equally long. If the hawk is twice as long, the printer ignored the setting.',
+      'The spokes in the hawk’s eye are smoother.',
+      'Stripes 3: the lines are thinner on the hawk.',
+      'Stripes 4: solid on the mole. On the hawk they are lines, or at least lighter.',
+    ],
+    measurements: [
+      'Length of the mole and the hawk, in mm',
+      'What stripes 4 look like on the hawk',
+    ],
+    zoom: 3,
+    steps: [
+      {
+        button: 'Print the mole and the hawk',
+        run: async ({ printer, options }) => {
+          await printer.print(eyeTest('MOLE 180', false), options)
+          await printer.print(eyeTest('HAWK 360', true), { ...options, highResolution: true })
+        },
+      },
+    ],
+  },
+  {
+    id: 'impatient-garland',
+    title: 'The impatient garland',
+    proves:
+      'An experiment: all six flags go out at once. Print 9 waits after each flag, as Brother asks.',
+    checks: [
+      'If the rope has no gaps, the waiting makes the gaps in print 9.',
+      'If the gaps are still there, the printer adds them between labels.',
+      'If the page shows an error instead, note it. The next print should work as usual.',
+    ],
+    measurements: ['Gap in the rope, in dots (0 for none)'],
+    steps: [
+      {
+        button: 'Print without waiting',
+        run: async ({ printer, sendAtOnce }) => {
+          await printer.refreshStatus()
+          const flags = times(PENNANT_COUNT, (index) => pennant(index, 'NOWAIT'))
+          try {
+            await sendAtOnce(encodeJob(flags, { tape: printer.tape, cut: 'end', margin: 0 }))
+          } finally {
+            // Clears anything that is left, so that the next print starts clean.
+            await printer.refreshStatus().catch(() => {})
+          }
+        },
       },
     ],
   },

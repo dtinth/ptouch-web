@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { packBits, rasterLines, tapeOfWidth } from '../../src/protocol/index.ts'
+import { PTouchPrinter } from '../../src/index.ts'
+import { encodeJob, packBits, rasterLines, tapeOfWidth } from '../../src/protocol/index.ts'
+import { VirtualPrinter, type VirtualPrinterOptions } from '../../src/virtual/index.ts'
 import { magicEye } from '../../test-bench/art/bird.ts'
 import { makeMaze } from '../../test-bench/art/maze.ts'
-import { piano } from '../../test-bench/art/simple.ts'
+import { pennant, piano } from '../../test-bench/art/simple.ts'
 import { startBench } from '../../test-bench/bench.ts'
 import { CASES } from '../../test-bench/cases.ts'
+import { AtOnceSender } from '../../test-bench/send-at-once.ts'
 import { predict } from '../../test-bench/session.ts'
 
 /** Pieces that each step cuts off. The first job of each case starts with a blank one. */
@@ -21,6 +24,8 @@ const PIECES: Record<string, number[]> = {
   stowaway: [2, 2, 2],
   chart: [2],
   cliffhanger: [1, 3],
+  'eye-test': [4],
+  'impatient-garland': [1],
 }
 
 describe('the expected pictures', () => {
@@ -58,6 +63,19 @@ describe('the expected pictures', () => {
     }
   })
 
+  it('makes both labels of the eye test equally long, with details only in high resolution', async () => {
+    const [outcome] = await predict(CASES.find(({ id }) => id === 'eye-test')!)
+    const [mole, hawk] = [outcome!.pieces[1]!, outcome!.pieces[3]!]
+    expect(mole.length).toBe(hawk.length)
+    const row = ({ segments }: typeof mole, from: number, to: number) => {
+      const { width, data } = segments[0]!.label!
+      const start = 70 * width
+      return [...data.subarray(start + from * (width / 360), start + to * (width / 360))].join('')
+    }
+    expect(row(mole, 317, 357)).toBe('1'.repeat(40)) // stripes 4
+    expect(row(hawk, 317, 357)).toBe('10'.repeat(40))
+  })
+
   it('has one way through the maze', () => {
     const rows = 8
     const { columns, right, down } = makeMaze(45, 2026)
@@ -71,6 +89,46 @@ describe('the expected pictures', () => {
       if (right[cell - rows]) seen.add(cell - rows)
     }
     expect(seen.size).toBe(columns * rows)
+  })
+})
+
+describe('AtOnceSender', () => {
+  const flags = Array.from({ length: 3 }, (_, index) => pennant(index))
+  const job = encodeJob(flags, { tape: tapeOfWidth(24), cut: 'end', margin: 0 })
+
+  async function setup(options: VirtualPrinterOptions = {}) {
+    const device = new VirtualPrinter(options)
+    const connection = device.connect()
+    const sender = new AtOnceSender(connection, 20)
+    const printer = await PTouchPrinter.open(connection, { onStatus: sender.onStatus })
+    return { device, connection, sender, printer }
+  }
+
+  it('waits until the last label is printed', async () => {
+    const { device, sender } = await setup({ msPerLine: 0.2 })
+    await sender.send(job)
+    expect(device.pagesPrinted).toBe(3)
+    expect(device.pieces[0]!.segments.slice(1).map((segment) => segment.label)).toEqual(flags)
+  })
+
+  it('reports a printer that objects, which can then print as usual', async () => {
+    const failPage = (index: number) => (index === 1 ? { fault: 'cover-open' as const } : undefined)
+    const { device, sender, printer } = await setup({ failPage })
+    await expect(sender.send(job)).rejects.toMatchObject({ code: 'cover-open' })
+    expect(device.pagesPrinted).toBe(1)
+    device.repair()
+    await printer.print(flags[0]!)
+    expect(device.pagesPrinted).toBe(2)
+  })
+
+  it('gives up on a printer that takes nothing more', async () => {
+    const { connection, sender } = await setup()
+    vi.spyOn(connection, 'write').mockReturnValue(new Promise(() => {}))
+    vi.useFakeTimers()
+    const failure = expect(sender.send(job)).rejects.toMatchObject({ code: 'no-response' })
+    await vi.advanceTimersByTimeAsync(60_000)
+    await failure
+    vi.useRealTimers()
   })
 })
 
@@ -108,6 +166,12 @@ describe('the page', () => {
     expect(await run('stowaway', 0)).toMatch(/draw exactly this picture/)
     expect(await run('stowaway', 1)).toMatch(/draw exactly this picture/)
   })
+
+  it('sends the impatient garland without waiting, and prints as usual after it', async () => {
+    button('[data-connect="simulated"]').click()
+    expect(await run('impatient-garland')).toMatch(/draw exactly this picture/)
+    expect(await run('compass')).toMatch(/draw exactly this picture/)
+  }, 15_000)
 
   it('stops the cliffhanger and finishes it', async () => {
     button('[data-connect="simulated"]').click()

@@ -62,7 +62,9 @@ describe('encodePage', () => {
 
   it('cuts after each label by default', () => {
     expect(indexOf(page(), commands.autoCut(true))).toBeGreaterThan(0)
-    expect(indexOf(page(), commands.chainPrinting(false))).toBeGreaterThan(0)
+    expect(
+      indexOf(page(), commands.advancedModes({ chain: false, highResolution: false })),
+    ).toBeGreaterThan(0)
   })
 
   it('turns the options into settings', () => {
@@ -100,6 +102,25 @@ describe('encodePage', () => {
     ['missing dots', { width: 100, height: 128, data: new Uint8Array(5) }, {}, /5 dots/],
   ])('refuses a label with %s', (_, label, options, message) => {
     expect(() => encodePage(label, { tape, index: 0, total: 1, ...options })).toThrow(message)
+  })
+})
+
+describe('high resolution', () => {
+  const page = (width: number, options = {}) =>
+    encodePage(blank(width, 128), { tape, index: 0, total: 1, highResolution: true, ...options })
+
+  it('turns the mode on next to chain printing', () => {
+    expect(indexOf(page(100), hex('1B 69 4B 48'))).toBeGreaterThan(0)
+    expect(indexOf(page(100, { chain: true }), hex('1B 69 4B 40'))).toBeGreaterThan(0)
+  })
+
+  it("follows Brother's own limits, whose shortest label isn't twice the normal one", () => {
+    expect(indexOf(page(100), hex('1B 69 64 1C 00'))).toBeGreaterThan(0) // 28 dots are 2 mm
+    expect(page(1, { margin: 0 }).subarray(-61)).toEqual(hex('5A*60 1A'))
+    expect(() => page(14_116)).not.toThrow()
+    expect(() => page(14_117)).toThrow(/14173 dots long/)
+    expect(() => page(100, { margin: 1800 })).not.toThrow()
+    expect(() => page(100, { margin: 1801 })).toThrow(/margin/)
   })
 })
 

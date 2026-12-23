@@ -153,6 +153,9 @@ button:disabled {
   margin-top: 4px;
   font-size: 0.8125rem;
 }
+.close-up {
+  flex-direction: column;
+}
 .held canvas {
   opacity: 0.45;
 }

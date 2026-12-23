@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { encodeJob, StatusReader, tapeOfWidth } from '../../src/protocol/index.ts'
 import { VirtualPrinter } from '../../src/virtual/index.ts'
 import { blank, DRIVER_PAGE_P750W, hex, noise } from './fixtures.ts'
@@ -12,7 +12,9 @@ describe('VirtualPrinter', () => {
     printer.receive(DRIVER_PAGE_P750W)
     await settle()
     expect(printer.pagesPrinted).toBe(1)
-    expect(printer.held).toEqual([{ label: blank(682, 128), margin: 14, padding: 0, length: 710 }])
+    expect(printer.held).toEqual([
+      { label: blank(682, 128), highResolution: false, margin: 14, padding: 0, length: 710 },
+    ])
     // The page was made for a PT-P750W.
     expect(printer.violations).toEqual(['ESC i A is not supported by the PT-P710BT'])
   })
@@ -32,6 +34,35 @@ describe('VirtualPrinter', () => {
     printer.receive(encodeJob([noise(50, 128)], { tape }))
     await settle()
     expect(printer.pieces.at(-1)).toMatchObject({ length: 174, segments: [{ padding: 96 }] })
+  })
+
+  it('prints a label in high resolution at half the length', async () => {
+    const label = noise(401, 128)
+    const printer = new VirtualPrinter()
+    printer.receive(encodeJob([label], { tape, highResolution: true }))
+    await settle()
+    expect(printer.pieces.at(-1)).toMatchObject({
+      length: 228.5, // 200.5 dots and two margins of 14
+      segments: [{ label, highResolution: true, margin: 14, padding: 0 }],
+    })
+    expect(printer.violations).toEqual([])
+  })
+
+  it('goes back to normal resolution for the next job', async () => {
+    const printer = new VirtualPrinter()
+    printer.receive(encodeJob([noise(400, 128)], { tape, highResolution: true }))
+    await settle()
+    printer.receive(encodeJob([noise(400, 128)], { tape }))
+    await settle()
+    expect(printer.pieces.map((piece) => piece.length)).toEqual([174, 228, 174, 428])
+  })
+
+  it('prints pages in order when they come all at once', async () => {
+    const labels = [noise(300, 128, 1), noise(200, 128, 2), noise(250, 128, 3)]
+    const printer = new VirtualPrinter({ msPerLine: 0.05 })
+    printer.receive(encodeJob(labels, { tape }))
+    await vi.waitFor(() => expect(printer.pagesPrinted).toBe(3))
+    expect(printer.pieces.slice(1).map((piece) => piece.segments[0]!.label)).toEqual(labels)
   })
 
   it('refuses a job for another tape until it is repaired', async () => {

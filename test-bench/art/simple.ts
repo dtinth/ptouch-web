@@ -77,6 +77,57 @@ export function twin(): Bitmap {
   })
 }
 
+/** Normal dots along an eye test. In high resolution it has twice as many, for the same length. */
+export const EYE_TEST_LENGTH = 360
+
+/** An eye with a fine iris, and stripes that get finer. It draws the same thing in both modes. */
+export function eyeTest(name: string, highResolution: boolean): Bitmap {
+  const scale = highResolution ? 2 : 1
+  return paint(EYE_TEST_LENGTH * scale, (c) => {
+    c.scale(scale, 1)
+    const [x, y] = [84, 64]
+    c.lineWidth = 3
+    c.beginPath()
+    c.moveTo(4, y)
+    c.quadraticCurveTo(x, -50, 164, y)
+    c.quadraticCurveTo(x, 178, 4, y) // lids
+    c.stroke()
+    const spokes = 36
+    for (let spoke = 0; spoke < spokes; spoke++) {
+      const from = (spoke / spokes) * Math.PI * 2
+      c.beginPath()
+      c.moveTo(x, y)
+      c.arc(x, y, 46, from, from + Math.PI / spokes)
+      c.fill()
+    }
+    c.beginPath()
+    c.arc(x, y, 16, 0, Math.PI * 2) // pupil
+    c.fill()
+    c.textAlign = 'center'
+    write(c, name, 266, 18, 28, { maxWidth: 180 })
+
+    // Stripes are drawn in half dots, which only high resolution has.
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    const halfDots = 2 / scale
+    for (const [index, { on, every }] of STRIPES.entries()) {
+      const left = (176 + index * 47) * scale
+      for (let column = 0; column < 40 * scale; column++) {
+        if ((column * halfDots) % every < on) c.fillRect(left + column, 42, 1, 58)
+      }
+    }
+    c.scale(scale, 1)
+    for (const index of STRIPES.keys()) write(c, String(index + 1), 196 + index * 47, 115, 18)
+  })
+}
+
+/** In half dots. Normal resolution can't draw the last two. */
+const STRIPES = [
+  { on: 4, every: 8 },
+  { on: 2, every: 4 },
+  { on: 1, every: 8 },
+  { on: 1, every: 2 },
+]
+
 /** Vowels and tone marks in stacks, down to a size where they may fall apart. */
 export function thai(): Bitmap {
   return paint(800, (c) => {
@@ -118,11 +169,10 @@ export function staircase(index: number): Bitmap {
   })
 }
 
-const PENNANTS = 'PTOUCH'
-export const PENNANT_COUNT = PENNANTS.length
+export const PENNANT_COUNT = 6
 
 /** One flag of a garland. The rope runs from edge to edge. */
-export function pennant(index: number): Bitmap {
+export function pennant(index: number, letters = 'PTOUCH'): Bitmap {
   return paint(180, (c) => {
     c.fillRect(0, 6, 180, 5)
     c.beginPath()
@@ -137,7 +187,7 @@ export function pennant(index: number): Bitmap {
     }
     c.fillStyle = index % 2 === 0 ? 'white' : 'black'
     c.textAlign = 'center'
-    write(c, PENNANTS[index]!, 90, 52, 64)
+    write(c, letters[index]!, 90, 52, 64)
   })
 }
 

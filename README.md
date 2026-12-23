@@ -9,8 +9,8 @@ Print labels on Brother P-touch printers from JavaScript, over Bluetooth or USB.
 - **A virtual printer.** Test your app, or show a preview, without using tape.
 
 > [!NOTE]
-> This is new, and it isn't on npm yet. The tests run against the virtual printer. Prints on a real
-> PT-P710BT are the next step: see [what is tested](#what-is-tested).
+> This is new, and it isn't on npm yet. The tests run against the virtual printer. The first prints on
+> a real PT-P710BT came out right, and more are under way: see [what is tested](#what-is-tested).
 
 ## Print a label
 
@@ -36,6 +36,22 @@ button.addEventListener('click', async () => {
 
 The printer has 180 dots per inch in both directions. `mmToDots()` and `dotsToMm()` convert.
 
+## Print in high resolution
+
+High resolution has 360 dots per inch along the tape. The height stays the same, because that is the
+print head. So make the label twice as wide, and stretch what you draw:
+
+```ts
+const canvas = new OffscreenCanvas(800, printer.tape.printableDots) // as long as 400 normal dots
+const context = canvas.getContext('2d')
+context.scale(2, 1)
+// Draw as usual, then turn it into a label as above.
+
+await printer.print(label, { highResolution: true })
+```
+
+For lengths, use `mmToDots(50, HIGH_RESOLUTION_DPI)`.
+
 ## Print a batch
 
 ```ts
@@ -47,14 +63,15 @@ await printer.print([one, two, three], {
 A job starts with about 25 mm of blank tape, because the cutter sits that far from the print head. A
 batch pays this once.
 
-| Option       | Default  | What it does                                                                 |
-| ------------ | -------- | ---------------------------------------------------------------------------- |
-| `cut`        | `'each'` | `'each'` cuts after every label. `'end'` gives one strip.                    |
-| `chain`      | `false`  | Keeps the last label inside. The next job pushes it out, with no blank tape. |
-| `margin`     | `14`     | Blank dots before and after each label. 14 dots are 2 mm.                    |
-| `compress`   | `true`   | Sends less data.                                                             |
-| `signal`     |          | An `AbortSignal` that stops the job before its next label.                   |
-| `onProgress` |          | Called when a label is sent, prints, and is done.                            |
+| Option           | Default  | What it does                                                                          |
+| ---------------- | -------- | ------------------------------------------------------------------------------------- |
+| `cut`            | `'each'` | `'each'` cuts after every label. `'end'` gives one strip.                             |
+| `chain`          | `false`  | Keeps the last label inside. The next job pushes it out, with no blank tape.          |
+| `margin`         | `14`     | Blank dots before and after each label. 14 dots are 2 mm. In high resolution, 28 are. |
+| `highResolution` | `false`  | Prints 360 dots per inch along the tape.                                              |
+| `compress`       | `true`   | Sends less data.                                                                      |
+| `signal`         |          | An `AbortSignal` that stops the job before its next label.                            |
+| `onProgress`     |          | Called when a label is sent, prints, and is done.                                     |
 
 `printer.feedAndCut()` pushes out a label that `chain` kept inside.
 
@@ -152,18 +169,19 @@ It can also run out of tape, open its cover in the middle of a label, or go out 
 
 ## What is tested
 
-| Checked                                                         | How                        |
-| --------------------------------------------------------------- | -------------------------- |
-| The bytes match the test pages in Brother's manual              | Unit test                  |
-| Batches, cuts, chain printing, errors, resuming                 | Virtual printer            |
-| Web Serial and WebUSB: split messages, stalls, lost connections | Chromium with fake devices |
-| The core runs without a browser                                 | Node.js and Bun            |
-| Status messages from a real PT-P710BT are read correctly        | Recorded over Bluetooth    |
-| **Everything on real tape**                                     | **Not yet**                |
+| Checked                                                          | How                        |
+| ---------------------------------------------------------------- | -------------------------- |
+| The bytes match the test pages in Brother's manual               | Unit test                  |
+| Batches, cuts, chain printing, errors, resuming                  | Virtual printer            |
+| Web Serial and WebUSB: split messages, stalls, lost connections  | Chromium with fake devices |
+| The core runs without a browser                                  | Node.js and Bun            |
+| Status messages from a real PT-P710BT are read correctly         | Recorded over Bluetooth    |
+| Direction, lengths, compression, batches and cuts on real tape   | PT-P710BT, over Bluetooth  |
+| **High resolution, chain printing, errors and USB on real tape** | **Not yet**                |
 
-The [test bench](https://dtinth.github.io/ptouch-web/) is a page with twelve prints for a real printer. It shows what each one
-should look like. [Protocol notes](docs/protocol-notes.md) lists what Brother's manual says, where
-real printers differ, and what is still unknown.
+The [test bench](https://dtinth.github.io/ptouch-web/) is a page with fourteen prints for a real
+printer. It shows what each one should look like. [Protocol notes](docs/protocol-notes.md) lists what
+Brother's manual says, where real printers differ, and what is still unknown.
 
 ## Credits
 

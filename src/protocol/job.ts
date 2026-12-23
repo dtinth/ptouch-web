@@ -2,14 +2,26 @@ import type { Bitmap } from './bitmap.ts'
 import * as command from './commands.ts'
 import { HEAD_DOTS, LINE_BYTES, type Tape } from './tape.ts'
 
-/** The shortest label that Brother documents, margins included: 4.4 mm. */
-export const MIN_LABEL_DOTS = 31
-/** The longest label that Brother documents, margins included: 1 metre. */
-export const MAX_LABEL_DOTS = 7086
-/** Brother's smallest documented margin: 2 mm at each end. */
-export const DEFAULT_MARGIN_DOTS = 14
-/** Brother's largest documented margin: 127 mm at each end. */
-export const MAX_MARGIN_DOTS = 900
+/** What Brother documents for one resolution, in dots along the tape. */
+export interface Limits {
+  /** The shortest label, margins included: about 4.3 mm. */
+  readonly minLength: number
+  /** The longest label, margins included: 1 metre. */
+  readonly maxLength: number
+  /** The smallest documented margin: 2 mm at each end. */
+  readonly defaultMargin: number
+  /** The largest margin: 127 mm at each end. */
+  readonly maxMargin: number
+}
+
+/** From sections 2.3.3 and 2.3.4 of Brother's manual. */
+export const LIMITS: Readonly<Record<'normal' | 'high', Limits>> = {
+  normal: { minLength: 31, maxLength: 7086, defaultMargin: 14, maxMargin: 900 },
+  high: { minLength: 60, maxLength: 14172, defaultMargin: 28, maxMargin: 1800 },
+}
+
+const limitsOf = ({ highResolution = false }: LabelOptions): Limits =>
+  highResolution ? LIMITS.high : LIMITS.normal
 
 export interface LabelOptions {
   /**
@@ -23,10 +35,15 @@ export interface LabelOptions {
    */
   chain?: boolean
   /**
-   * Blank dots before and after each label. Default: 14, which is 2 mm and the least that Brother
-   * documents. A PT-P710BT also accepts 0.
+   * Blank dots before and after each label. Default: 14, or 28 in high resolution. Both are 2 mm,
+   * the least that Brother documents. A PT-P710BT also accepts 0.
    */
   margin?: number
+  /**
+   * Prints 360 dots per inch along the tape instead of 180. A label then needs twice the `width` for
+   * the same length. Its height stays the same, because that is the print head. Default: `false`.
+   */
+  highResolution?: boolean
   /** Sends the picture compressed. Default: `true`. */
   compress?: boolean
 }
@@ -46,10 +63,12 @@ export function encodeReset(): Uint8Array {
 
 /** The bytes for one label, from its settings to its print command. */
 export function encodePage(label: Bitmap, options: PageOptions): Uint8Array {
-  const { tape, index, total, margin = DEFAULT_MARGIN_DOTS, compress = true } = options
-  checkLabel(label, tape, margin)
+  const { tape, index, total, compress = true } = options
+  checkLabel(label, tape, options)
+  const { minLength, defaultMargin } = limitsOf(options)
+  const { margin = defaultMargin } = options
   const lines = rasterLines(label, tape)
-  while (lines.length + 2 * margin < MIN_LABEL_DOTS) lines.push(new Uint8Array(LINE_BYTES))
+  while (lines.length + 2 * margin < minLength) lines.push(new Uint8Array(LINE_BYTES))
   return concat([
     ...pageSettings(lines.length, options),
     ...lines.map(compress ? command.compressedRasterLine : command.rasterLine),
@@ -82,13 +101,15 @@ export function encodeFeedAndCut(tape: Tape): Uint8Array {
 }
 
 /** Throws a `RangeError` if a label can't be printed on this tape. */
-export function checkLabel(label: Bitmap, tape: Tape, margin = DEFAULT_MARGIN_DOTS): void {
+export function checkLabel(label: Bitmap, tape: Tape, options: LabelOptions = {}): void {
   const { width, height, data } = label
+  const { maxLength, defaultMargin, maxMargin } = limitsOf(options)
+  const { margin = defaultMargin } = options
   if (!Number.isInteger(width) || !Number.isInteger(height) || data.length !== width * height) {
     throw new RangeError(`A ${width} × ${height} label can't have ${data.length} dots`)
   }
-  if (!Number.isInteger(margin) || margin < 0 || margin > MAX_MARGIN_DOTS) {
-    throw new RangeError(`The margin must be 0 to ${MAX_MARGIN_DOTS} whole dots, not ${margin}`)
+  if (!Number.isInteger(margin) || margin < 0 || margin > maxMargin) {
+    throw new RangeError(`The margin must be 0 to ${maxMargin} whole dots, not ${margin}`)
   }
   if (height !== tape.printableDots) {
     throw new RangeError(
@@ -96,9 +117,9 @@ export function checkLabel(label: Bitmap, tape: Tape, margin = DEFAULT_MARGIN_DO
     )
   }
   if (width === 0) throw new RangeError('The label is empty')
-  if (width + 2 * margin > MAX_LABEL_DOTS) {
+  if (width + 2 * margin > maxLength) {
     throw new RangeError(
-      `The label is ${width + 2 * margin} dots long with its margins. The most is ${MAX_LABEL_DOTS}`,
+      `The label is ${width + 2 * margin} dots long with its margins. The most is ${maxLength}`,
     )
   }
 }
@@ -134,13 +155,14 @@ export function bitmapFromRasterLines(lines: readonly Uint8Array[], tape: Tape):
 
 function pageSettings(lines: number, options: PageOptions): Uint8Array[] {
   const { tape, index, cut = 'each', chain = false, compress = true } = options
+  const { highResolution = false, margin = limitsOf(options).defaultMargin } = options
   return [
     command.rasterMode(),
     command.statusNotifications(true),
     command.printInformation({ tapeCode: tape.code, lines, firstPage: index === 0 }),
     command.autoCut(cut === 'each'),
-    command.chainPrinting(chain),
-    command.margin(options.margin ?? DEFAULT_MARGIN_DOTS),
+    command.advancedModes({ chain, highResolution }),
+    command.margin(margin),
     command.compression(compress),
   ]
 }

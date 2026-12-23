@@ -5,8 +5,9 @@ import { VirtualPrinter } from '../src/virtual/index.ts'
 import { CASES, type StepContext, type TestCase } from './cases.ts'
 import { Log, statusSummary } from './log.ts'
 import { emptyResult, loadResults, type Result, saveResults } from './results.ts'
+import { AtOnceSender } from './send-at-once.ts'
 import { errorText, type Outcome, predict, sameTape, Shadow } from './session.ts'
-import { tapeView } from './tape-view.ts'
+import { closeUp, tapeView } from './tape-view.ts'
 
 const PAGE = `
   <header>
@@ -50,6 +51,7 @@ export async function startBench(root: HTMLElement): Promise<void> {
   const shadow = new Shadow()
   const log = new Log((line) => $('pre').append(`${line}\n`))
   let printer: PTouchPrinter | undefined
+  let sender: AtOnceSender | undefined
   let kind: ConnectionKind | undefined
   let busy = false
 
@@ -108,11 +110,16 @@ export async function startBench(root: HTMLElement): Promise<void> {
     busy = true
     refresh()
     try {
-      const connection = await connections[wanted]()
+      const connection = shadow.watch(await connections[wanted]())
+      sender = new AtOnceSender(connection)
+      const { onStatus } = sender
       say('Waiting for the printer to answer…')
-      printer = await PTouchPrinter.open(shadow.watch(connection), {
+      printer = await PTouchPrinter.open(connection, {
         onData: (direction, data) => log.data(direction, data),
-        onStatus: (status) => log.status(status),
+        onStatus: (status) => {
+          log.status(status)
+          onStatus(status)
+        },
         onDisconnect: (error) => {
           say(errorText(error), true)
           refresh()
@@ -153,6 +160,10 @@ export async function startBench(root: HTMLElement): Promise<void> {
         try {
           await step.run({
             printer: printer!,
+            sendAtOnce: (job) => {
+              log.data('out', job)
+              return sender!.send(job)
+            },
             ...context,
             options: {
               onProgress: ({ index: at, total, state }) => {
@@ -251,6 +262,7 @@ function caseView(
     if (step.note) row.append(el('p', step.note, 'note'))
     if (error) row.append(el('p', `Expected message: ${errorText(error)}`, 'note'))
     row.append(tapeView(pieces, held))
+    if (testCase.zoom) row.append(closeUp(pieces, testCase.zoom))
     element.append(row)
     return button
   })
