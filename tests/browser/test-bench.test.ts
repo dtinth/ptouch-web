@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { packBits, rasterLines, tapeOfWidth } from '../../src/protocol/index.ts'
+import { magicEye } from '../../test-bench/art/bird.ts'
+import { makeMaze } from '../../test-bench/art/maze.ts'
+import { startBench } from '../../test-bench/bench.ts'
+import { CASES } from '../../test-bench/cases.ts'
+import { predict } from '../../test-bench/session.ts'
+
+/** Pieces that each step cuts off. The first job of each case starts with a blank one. */
+const PIECES: Record<string, number[]> = {
+  compass: [2],
+  piano: [2],
+  'magic-eye': [2],
+  twins: [4],
+  thai: [2],
+  maze: [4],
+  staircase: [4],
+  'flip-book': [9],
+  garland: [1],
+  stowaway: [2, 2, 2],
+  chart: [2],
+  cliffhanger: [1, 3],
+}
+
+describe('the expected pictures', () => {
+  it.each(CASES.map((testCase) => [testCase.id, testCase] as const))(
+    "%s follows Brother's manual",
+    async (id, testCase) => {
+      const outcomes = await predict(testCase)
+      expect(outcomes.flatMap((outcome) => outcome.violations)).toEqual([])
+      expect(outcomes.map((outcome) => outcome.pieces.length)).toEqual(PIECES[id])
+      const errors = outcomes.map((outcome) => outcome.error)
+      if (id === 'cliffhanger') {
+        expect(errors).toMatchObject([{ code: 'cover-open', resumeFrom: 1 }, undefined])
+      } else {
+        expect(errors).toEqual(errors.map(() => undefined))
+      }
+    },
+  )
+
+  it('hides something in the magic eye that packing makes longer', () => {
+    const lines = rasterLines(magicEye(), tapeOfWidth(24)!).map(packBits)
+    const longest = lines.filter((line) => line.length === 17)
+    expect(longest.length / lines.length).toBeGreaterThan(0.9)
+  })
+
+  it('has one way through the maze', () => {
+    const rows = 8
+    const { columns, right, down } = makeMaze(45, 2026)
+    const passages = [...right, ...down].filter(Boolean).length
+    expect(passages).toBe(columns * rows - 1) // a tree, if everything is reachable
+    const seen = new Set([0])
+    for (const cell of seen) {
+      if (down[cell]) seen.add(cell + 1)
+      if (right[cell]) seen.add(cell + rows)
+      if (down[cell - 1]) seen.add(cell - 1)
+      if (right[cell - rows]) seen.add(cell - rows)
+    }
+    expect(seen.size).toBe(columns * rows)
+  })
+})
+
+describe('the page', () => {
+  let root: HTMLElement
+
+  beforeEach(async () => {
+    localStorage.clear()
+    root = document.createElement('div')
+    document.body.append(root)
+    await startBench(root)
+  })
+  afterEach(() => root.remove())
+
+  const button = (selector: string) => root.querySelector<HTMLButtonElement>(selector)!
+
+  async function run(id: string, step = 0): Promise<string> {
+    const target = button(`#${id} [data-step="${step}"]`)
+    await vi.waitFor(() => expect(target.disabled).toBe(false))
+    target.click()
+    expect(target.disabled).toBe(true)
+    await vi.waitFor(() => expect(target.disabled).toBe(false), 10_000)
+    return root.querySelector(`#${id} .progress`)!.textContent
+  }
+
+  it('lets nobody print before a printer is connected', () => {
+    const steps = [...root.querySelectorAll<HTMLButtonElement>('[data-step]')]
+    expect(steps.length).toBeGreaterThan(CASES.length)
+    expect(steps.every((step) => step.disabled)).toBe(true)
+  })
+
+  it('compares what it sent with the picture', async () => {
+    button('[data-connect="simulated"]').click()
+    expect(await run('compass')).toMatch(/draw exactly this picture/)
+    expect(await run('stowaway', 0)).toMatch(/draw exactly this picture/)
+    expect(await run('stowaway', 1)).toMatch(/draw exactly this picture/)
+  })
+
+  it('stops the cliffhanger and finishes it', async () => {
+    button('[data-connect="simulated"]').click()
+    expect(await run('cliffhanger', 0)).toBe('The cover is open. (cover-open)')
+    expect(await run('cliffhanger', 1)).toMatch(/^Printed in [\d.]+ s\.$/)
+  })
+
+  it('puts everything into the report', async () => {
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    button('[data-connect="simulated"]').click()
+    await run('compass')
+    button('#compass input[type=radio]').click()
+    button('[data-copy]').click()
+    const text = writeText.mock.calls[0]![0]
+    expect(text).toContain('## Which way is up?: pass')
+    expect(text).toContain('- Connection: simulated')
+    expect(text).toContain('- Model: PT-P710BT')
+  })
+})

@@ -1,0 +1,63 @@
+{
+  "name": "ptouch-web",
+  "version": "0.0.0",
+  "description": "Print labels on Brother P-touch printers from JavaScript, over Bluetooth or USB",
+  "keywords": [
+    "brother",
+    "label-printer",
+    "p-touch",
+    "pt-p710bt",
+    "raster",
+    "web-serial",
+    "webusb"
+  ],
+  "homepage": "https://github.com/dtinth/ptouch-web#readme",
+  "bugs": "https://github.com/dtinth/ptouch-web/issues",
+  "license": "Apache-2.0",
+  "author": "Thai Pangsakulyanont",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dtinth/ptouch-web.git"
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./dist/index.js",
+    "./protocol": "./dist/protocol.js",
+    "./web-serial": "./dist/web-serial.js",
+    "./web-usb": "./dist/web-usb.js",
+    "./virtual-printer": "./dist/virtual-printer.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "build:test-bench": "vp build",
+    "check": "vp check && tsc -p tsconfig.core.json",
+    "dev": "vp dev",
+    "fix": "vp check --fix",
+    "prepack": "pnpm build",
+    "smoke": "node scripts/smoke.mjs",
+    "test": "vp test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/w3c-web-serial": "1.0.9",
+    "@types/w3c-web-usb": "1.0.14",
+    "@vitest/browser-playwright": "5.1.2",
+    "@vitest/coverage-v8": "5.1.2",
+    "playwright": "1.66.1",
+    "publint": "^0.3.25",
+    "qrcode-generator": "^2.0.4",
+    "typescript": "7.1.2",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vite-plus": "1.11.1"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@12.30.1"
+}

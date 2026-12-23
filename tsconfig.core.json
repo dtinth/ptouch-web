@@ -1,0 +1,10 @@
+{
+  // Checks everything but the browser connections with no DOM and no Node.js types, so that the core
+  // can't start to depend on either. `core-globals.d.ts` lists the few globals that it may use.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": []
+  },
+  "include": ["core-globals.d.ts", "src/index.ts", "src/protocol", "src/virtual"]
+}

@@ -1,0 +1,3 @@
+# Vite+ brings its own build of Vite. Without this, plugins would pull in a second one.
+overrides:
+  vite: 'npm:@voidzero-dev/vite-plus-core@8.4.4001'

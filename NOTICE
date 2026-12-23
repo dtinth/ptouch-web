@@ -1,0 +1,14 @@
+ptouch-web
+Copyright 2026 Thai Pangsakulyanont
+
+This library builds on what was learned from:
+
+- dtinth/p-touch-webusb (https://github.com/dtinth/p-touch-webusb), Apache-2.0
+  Copyright 2024 Thai Pangsakulyanont
+
+- treideme/brother_pt (https://github.com/treideme/brother_pt), Apache-2.0
+  Copyright 2022 Thomas Reidemeister
+
+Protocol facts are from Brother's "Raster Command Reference" for the PT-E550W,
+PT-P750W and PT-P710BT. Brother and P-touch are trademarks of Brother
+Industries, Ltd. This project is not connected with Brother.
