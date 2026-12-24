@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/dtinth/ptouch-web/compare/v0.1.0...v0.1.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* keep data of a failed label out of the next job ([38874e7](https://github.com/dtinth/ptouch-web/commit/38874e7c4438e8785a14c32b688e2302a38cfefc))
+
 ## 0.1.0 (2026-12-23)
 
 
