@@ -44,7 +44,7 @@ project says so. Those claims haven't been checked here.
 | Doesn't mention a gap between labels          | A batch has a blank gap of about one dot at every label change, with and without a cut, even with a margin of 0, and also when all labels are sent at once | Seen                                                                    | The virtual printer adds the gap     |
 | Asks to wait for each page                    | Six pages sent at once printed garbage on the sixth, and stray dots on the fifth.                                                                          | Seen                                                                    | Waits for each page                  |
 | Doesn't say which models have high resolution | The PT-P710BT has it, at the right length. A line one high-resolution dot wide looks faint                                                                 | Seen                                                                    | Offers `highResolution`              |
-| Has no figure for how exact a cut is          | Cuts land up to about 6 dots (0.8 mm) early, and lean by about 1 degree. This may be this one printer                                                      | Seen                                                                    | Nothing yet                          |
+| Has no figure for how exact a cut is          | Cuts land up to about 6 dots (0.8 mm) early, and lean by about 1 degree. This may be this one printer                                                      | Seen                                                                    | Offers `cutOffset`                   |
 
 ## Readings from the first prints
 
@@ -56,6 +56,8 @@ Read from photos of a PT-P710BT with 24 mm third-party tape, on 2026-12-24. Give
   margins of 2 mm. So both cuts are about 1 mm early.
 - **Cuts in a batch:** about 5 to 6 dots early between labels 1 and 2, and about 4 between 2 and 3. The
   start of a label shows the end of the one before it.
+- **The cut test:** 4 at the cut between labels 1 and 2, and 6 between 2 and 3, read from the tape. So
+  the middle is 5 again, but two cuts can differ by about 2 dots.
 - **What `cutOffset` does about it:** it ends each page that many lines later than its label. The gap
   between two pages moves along. The blank tape at the start is cut early too, and no data can change
   that. So the first label keeps that much more blank tape at its start, unless its margin takes it up.

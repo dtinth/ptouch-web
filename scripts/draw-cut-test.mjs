@@ -65,7 +65,7 @@ const images = await page.evaluate(() => {
 
   const rule = [
     { text: '← The highest number', y: 40, size: 20 },
-    { text: 'with black at this edge', y: 66, size: 20 },
+    { text: 'with a bar at this edge', y: 66, size: 20 },
     { text: 'is your cut offset.', y: 92, size: 20 },
   ]
   return [

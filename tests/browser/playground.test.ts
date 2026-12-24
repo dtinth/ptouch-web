@@ -32,6 +32,28 @@ const cutTestFiles = () =>
     }),
   )
 
+const NUMBERS = Array.from({ length: 15 }, (_, row) => row - 3)
+
+/** Does what the label says: finds the highest number with a bar at the edge. */
+function readCutTest({ segments }: TapePiece, numbers: readonly number[]): number | undefined {
+  // What each row has in the first two dots of the piece: the printer's gap can be one of them.
+  const edge = (row: number) => {
+    const y = 8 + row * 8
+    let x = 0
+    for (const { label, gap, margin, length } of segments) {
+      for (; x < 2 && label && x < length; x++) {
+        const column = x - gap - margin
+        if (column >= 0 && label.data[y * label.width + column]) return true
+      }
+      x = Math.max(x, 0)
+      if (x >= 2) break
+    }
+    return false
+  }
+  const touched = numbers.filter((_, row) => edge(row))
+  return touched.length > 0 ? Math.max(...touched) : undefined
+}
+
 describe('a label from an image', () => {
   /** The size of the label, its resolution, and the rows and columns that its black dots reach. */
   const label = (width: number, height: number, { tape = 24, thickness = 1 } = {}) => {
@@ -99,28 +121,6 @@ describe('a label from an image', () => {
 })
 
 describe('the cut test', () => {
-  const NUMBERS = Array.from({ length: 15 }, (_, row) => row - 3)
-
-  /** Does what the label says: finds the highest number with black at the edge. */
-  function read({ segments }: TapePiece, numbers: readonly number[]): number | undefined {
-    // What each row has in the first two dots of the piece: the printer's gap can be one of them.
-    const edge = (row: number) => {
-      const y = 8 + row * 8
-      let x = 0
-      for (const { label, gap, margin, length } of segments) {
-        for (; x < 2 && label && x < length; x++) {
-          const column = x - gap - margin
-          if (column >= 0 && label.data[y * label.width + column]) return true
-        }
-        x = Math.max(x, 0)
-        if (x >= 2) break
-      }
-      return false
-    }
-    const touched = numbers.filter((_, row) => edge(row))
-    return touched.length > 0 ? Math.max(...touched) : undefined
-  }
-
   /** Prints the test on a printer with a bad cutter, and reads both labels. */
   async function readings(cutsEarlyBy: number, cutOffset: number) {
     const images = await Promise.all((await cutTestFiles()).map(readImage))
@@ -135,7 +135,7 @@ describe('the cut test', () => {
     )
     expect(device.violations).toEqual([])
     const [, , second, third] = device.pieces
-    return [read(second!, NUMBERS), read(third!, NUMBERS.toReversed())]
+    return [readCutTest(second!, NUMBERS), readCutTest(third!, NUMBERS.toReversed())]
   }
 
   it.each(NUMBERS)('shows %i, and that number corrects the cuts', async (early) => {
@@ -285,6 +285,27 @@ describe('the page', () => {
     port.lose()
     await vi.waitFor(() => expect(text('.message')).toMatch(/disconnected/))
     expect(button('[data-connect="bluetooth"]').hidden).toBe(false)
+  })
+
+  it('prints the cut test again with the offset that it gave', async () => {
+    const device = new VirtualPrinter({ cutsEarlyBy: 5 })
+    const port = new FakeSerialPort(device)
+    vi.spyOn(navigator.serial, 'requestPort').mockResolvedValue(port.asPort())
+    button('[data-connect="bluetooth"]').click()
+    await vi.waitFor(() => expect(text('.message')).toMatch(/^Connected/))
+    drop(...(await cutTestFiles()))
+    await vi.waitFor(() => expect(items()).toHaveLength(3))
+    const print = async () => {
+      const before = device.pieces.length
+      button('[data-print]').click()
+      await vi.waitFor(() => expect(text('.message')).toBe('Printed 3 labels.'))
+      const [, , second, third] = device.pieces.slice(before)
+      return [readCutTest(second!, NUMBERS), readCutTest(third!, NUMBERS.toReversed())]
+    }
+    expect(await print()).toEqual([5, 5])
+    set('[data-offset]', '5')
+    expect(await print()).toEqual([0, 0])
+    expect(input('[data-offset]').value).toBe('5')
   })
 
   it('sets the numbers for the cut test, and puts them back', async () => {

@@ -100,9 +100,9 @@ next one. These three images, for 24 mm tape, show how much:
 1. Save the images, and drop all three together on the
    [playground](https://dtinth.github.io/ptouch-web/playground/).
 2. Print them. The page sets the margin and the cut offset to 0 for this.
-3. On labels 2 and 3, look at the edge next to the numbers. The highest number with black at that edge
-   is your cut offset. If the two labels differ, because the cut leans, use the number in the middle.
-4. Set the cut offset, and print them again. Now 0 is the highest number with black.
+3. On labels 2 and 3, look at the edge next to the numbers. The highest number with a bar at that edge
+   is your cut offset. If the two labels differ, use the number in the middle: a cut can lean a little.
+4. Set the cut offset, and print them again. Now both numbers are 0, or as far below 0 as above it.
 
 In your own code, it is `cutOffset`:
 
@@ -261,7 +261,8 @@ Mac over Bluetooth.
   a `margin` of 0.
 - **Cuts land early.** On this printer they are about 4 to 6 dots (0.6 to 0.8 mm) early, and lean by
   about 1 degree. Other software gives the same result on it, so it may be this one printer.
-  [`cutOffset`](#correct-the-cuts) is made for this, and hasn't been tried on a real printer yet.
+  The [cut test](#the-cut-test) gives a [`cutOffset`](#correct-the-cuts) of 5 for it. No print with that
+  offset has confirmed it yet.
 - **The printer needs the library's pauses.** When six labels went out at once, the sixth was garbled.
 - **The finest lines are faint.** A line one high-resolution dot wide hardly shows.
 
@@ -303,6 +304,16 @@ Each bar starts one dot further in, so the bars at an edge show how far off the 
 
 ![Expected: three labels with numbered bars at both ends](docs/real-world/staircase-expected.png)
 ![Photo: three labels with numbered bars at both ends](docs/real-world/staircase-real.webp)
+
+### The cut test
+
+Three labels with a cut offset of 0. The bars at the left edge of label 2 go down to 4 on the tape, and
+those of label 3 go up to 6. So the offset is 5. The numbers differ because the cuts are not all the
+same: they lean, and may move by a dot. The images now say “bar” instead of “black”, because this tape
+prints white.
+
+![Expected: three labels with numbered bars where they are cut](docs/real-world/cut-test-expected.png)
+![Photo: three labels with numbered bars where they are cut](docs/real-world/cut-test-real.webp)
 
 ### The garland
 

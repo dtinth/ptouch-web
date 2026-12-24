@@ -75,8 +75,8 @@ const PAGE = `
         <div class="files"></div>
       </li>
       <li>Print them. The page sets the margin and the cut offset to 0 for this.</li>
-      <li>On the second and the third label, look at the edge next to the numbers. The highest number with black at that edge is your cut offset. If the two labels differ, use the number in the middle.</li>
-      <li>Set the cut offset, and print them again. Now 0 is the highest number with black.</li>
+      <li>On the second and the third label, look at the edge next to the numbers. The highest number with a bar at that edge is your cut offset. If the two labels differ, use the number in the middle: a cut can lean a little.</li>
+      <li>Set the cut offset, and print them again. Now both numbers are 0, or as far below 0 as above it.</li>
     </ol>
   </section>
 `
