@@ -37,6 +37,7 @@ const PAGE = `
       <span>or paste them, or drop them anywhere on this page.</span>
     </label>
     <ul>
+      <li>Taller than wide: it is turned to the left, if its label is then at least 1 inch long.</li>
       <li>Up to <span data-dots></span> pixels tall: one pixel is one dot, in the middle of the tape.</li>
       <li>Taller: it counts as 360 dpi, so its height is squished to half, in high resolution.</li>
       <li>Still too tall: the whole image gets smaller, until it fits.</li>
@@ -172,11 +173,11 @@ export function startPlayground(root: HTMLElement): () => void {
     try {
       const { labels, highResolution, options } = makeJob()
       $('.images').replaceChildren(
-        ...labels.map(({ width, height }, index) => {
+        ...labels.map(({ width, height, rotated }, index) => {
           const { name, image } = images[index]!
           const item = document.createElement('li')
           item.textContent =
-            `${name}: ${image.width} × ${image.height} pixels, ` +
+            `${name}: ${image.width} × ${image.height} pixels, ${rotated ? 'turned to the left, ' : ''}` +
             `printed as ${width} × ${height} dots${highResolution ? ' in high resolution' : ''}`
           return item
         }),

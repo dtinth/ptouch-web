@@ -110,6 +110,49 @@ describe('a label from an image', () => {
     ])
   })
 
+  it.each([
+    // Exactly an inch, and a pixel less.
+    [100, 180, 24, { rotated: true, width: 180, height: 100, highResolution: false }],
+    [100, 179, 24, { rotated: false, width: 100, height: 90, highResolution: true }],
+    [200, 360, 24, { rotated: true, width: 360, height: 100, highResolution: true }],
+    [200, 359, 24, { rotated: false, width: 143, height: 128, highResolution: true }],
+    // It fits as it is.
+    [20, 128, 24, { rotated: false, width: 20, height: 128, highResolution: false }],
+    // Too tall even at half its height, so what counts is the length after it gets smaller.
+    [1024, 1440, 24, { rotated: true, width: 360, height: 128, highResolution: true }],
+    [1024, 1436, 24, { rotated: false, width: 183, height: 128, highResolution: true }],
+    // The same image can be long enough on one tape and too short on another.
+    [100, 200, 12, { rotated: false, width: 70, height: 70, highResolution: true }],
+    [100, 200, 24, { rotated: true, width: 200, height: 100, highResolution: false }],
+    // Wide and square images stay.
+    [400, 100, 24, { rotated: false, width: 400, height: 100, highResolution: false }],
+    [400, 400, 24, { rotated: false, width: 256, height: 128, highResolution: true }],
+  ])('turns %i × %i pixels only if it makes sense on %i mm tape', (w, h, tape, expected) => {
+    const image = framed(w, h).transferToImageBitmap()
+    const { labels, highResolution } = labelsFromImages([image], tapeOfWidth(tape))
+    const { width, height, rotated } = labels[0]!
+    expect({ width, height, rotated, highResolution }).toEqual(expected)
+  })
+
+  it('turns the top of an image to the end that comes out first', () => {
+    const canvas = new OffscreenCanvas(128, 200)
+    const context = canvas.getContext('2d')!
+    context.fillRect(0, 0, 1, 1) // top left
+    context.fillRect(126, 0, 2, 1) // top right
+    context.fillRect(0, 197, 1, 3) // bottom left
+    const { labels } = labelsFromImages([canvas.transferToImageBitmap()], tapeOfWidth(24))
+    const { data, width } = labels[0]!.bitmap
+    const dots = [...data.keys()].filter((i) => data[i])
+    expect(dots.map((i) => [i % width, Math.floor(i / width)])).toEqual([
+      [0, 0], // the top right corner is now at the top left
+      [0, 1],
+      [0, 127],
+      [197, 127],
+      [198, 127],
+      [199, 127],
+    ])
+  })
+
   it('has the order of the file names', () => {
     const names = ['label-10.png', 'label-9.png', 'notes.txt', 'label-1.png']
     const files = names.map((name) => {
