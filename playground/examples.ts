@@ -26,7 +26,48 @@ const TEXT_LABEL = `function textLabel(text, font) {
 }
 `
 
+/** Prints the image that was chosen on the page. */
+export const IMAGE_EXAMPLE: Example = {
+  id: 'image',
+  title: 'Your image',
+  code: `import { bitmapFromImageData, PTouchPrinter } from 'ptouch-web'
+import { connect, getImage } from 'playground'
+
+${OPEN}
+const image = await getImage() // In your app: createImageBitmap(file)
+const height = printer.tape.printableDots
+
+// An image that fits prints as it is: one pixel is one dot. A taller
+// one counts as 360 dots per inch. Across the tape the printer has only
+// 180, so squish the height to half. If that is still too tall, make
+// the whole image smaller.
+const highResolution = image.height > height
+const squished = highResolution ? image.height / 2 : image.height
+const scale = Math.min(1, height / squished)
+const drawnHeight = Math.max(1, Math.round(squished * scale))
+const width = Math.max(1, Math.round(image.width * scale))
+console.log(
+  \`\${image.width} × \${image.height} pixels, printed as\`,
+  \`\${width} × \${drawnHeight} dots\`,
+  highResolution ? 'in high resolution' : '',
+)
+
+const canvas = new OffscreenCanvas(width, height)
+const context = canvas.getContext('2d')
+context.imageSmoothingQuality = 'high'
+const top = Math.floor((height - drawnHeight) / 2) // in the middle
+context.drawImage(image, 0, top, width, drawnHeight)
+
+// What is darker than the threshold prints. It goes from 0 to 255.
+const pixels = context.getImageData(0, 0, width, height)
+const label = bitmapFromImageData(pixels, { threshold: 128 })
+await printer.print(label, { highResolution })
+await printer.close()
+`,
+}
+
 export const EXAMPLES: readonly Example[] = [
+  IMAGE_EXAMPLE,
   {
     id: 'hello',
     title: 'Hello',

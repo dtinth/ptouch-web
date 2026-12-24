@@ -4,6 +4,8 @@ import type { FromWorker, ToWorker } from './messages.ts'
 export interface RunOptions {
   /** Called when the code asks for a printer. */
   connect: () => PrinterConnection
+  /** What `getImage()` gives to the code. */
+  image?: ImageBitmap | undefined
   onConsole: (text: string) => void
   onData: (direction: 'in' | 'out', data: Uint8Array) => void
   /** Stops the code after this many milliseconds. */
@@ -87,6 +89,6 @@ export function runCode(code: string, options: RunOptions): Run {
   worker.addEventListener('error', (event) => {
     finish({ error: event.message || 'The code could not be started.' })
   })
-  send({ type: 'run', code })
+  send({ type: 'run', code, ...(options.image ? { image: options.image } : {}) })
   return { finished, stop: () => finish({ error: 'Stopped.' }) }
 }

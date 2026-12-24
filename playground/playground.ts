@@ -8,19 +8,33 @@ import { type TapePiece, VirtualPrinter } from '../src/virtual/index.ts'
 import { Log } from '../test-bench/log.ts'
 import { errorText } from '../test-bench/session.ts'
 import { tapeView } from '../test-bench/tape-view.ts'
-import { EXAMPLES } from './examples.ts'
+import { EXAMPLES, IMAGE_EXAMPLE } from './examples.ts'
+import { imageFileIn, readImage } from './image.ts'
 import { type Run, runCode } from './run-code.ts'
 import { SharedConnection } from './shared-connection.ts'
 
 const PAGE = `
   <header>
     <h1>ptouch-web playground</h1>
-    <p>Change the code, and see the tape that would come out. A virtual printer draws it, so you need no real one.</p>
+    <p>Paste an image or change the code, and see the tape that would come out. A virtual printer draws it, so you need no real one.</p>
     <nav>
       <a href="https://github.com/dtinth/ptouch-web#readme">Read the guide</a>
       <a href="../">Test a real printer</a>
     </nav>
   </header>
+  <section class="image">
+    <h2>Print an image</h2>
+    <label>
+      <input type="file" accept="image/*" aria-label="Choose an image">
+      <span>or paste it, or drop it anywhere on this page.</span>
+    </label>
+    <p class="image-message" role="status"></p>
+    <ul>
+      <li>Up to <span data-dots></span> pixels tall: one pixel is one dot, in the middle of the tape.</li>
+      <li>Taller: it counts as 360 dpi, so its height is squished to half, in high resolution.</li>
+      <li>Still too tall: the whole image gets smaller, until it fits.</li>
+    </ul>
+  </section>
   <div class="columns">
     <section class="code" aria-label="Code">
       <div class="settings">
@@ -72,8 +86,10 @@ export function startPlayground(
   exampleSelect.append(...EXAMPLES.map(({ id, title }) => new Option(title, id)))
   tapeSelect.append(...TAPES.map(({ widthMm }) => new Option(`${widthMm} mm`, String(widthMm))))
   tapeSelect.value = '24'
+  const fileInput = $<HTMLInputElement>('input[type=file]')
 
   let run: Run | undefined
+  let image: ImageBitmap | undefined
   let shared: SharedConnection | undefined
   let state: 'idle' | 'connecting' | 'printing' = 'idle'
 
@@ -93,7 +109,7 @@ export function startPlayground(
     $<HTMLButtonElement>('[data-print]').disabled = busy
     $<HTMLButtonElement>('[data-disconnect]').disabled = busy
     $('[data-stop]').hidden = state !== 'printing'
-    exampleSelect.disabled = tapeSelect.disabled = state === 'printing'
+    exampleSelect.disabled = tapeSelect.disabled = fileInput.disabled = state === 'printing'
   }
 
   /** Runs the code once, and shows what it writes to the console and to the printer. */
@@ -104,6 +120,7 @@ export function startPlayground(
     const reader = new StatusReader()
     return (run = runCode(editor.state.doc.toString(), {
       connect,
+      image,
       onConsole: (text) => $('.console').append(`${text}\n`),
       onData: (direction, data) => {
         log.data(direction, data)
@@ -116,6 +133,7 @@ export function startPlayground(
   const preview = async () => {
     if (state === 'printing') return
     const tape: Tape = tapeOfWidth(Number(tapeSelect.value))
+    $('[data-dots]').textContent = String(tape.printableDots)
     const device = new VirtualPrinter({ tape })
     const current = start(() => device.connect(), PREVIEW_TIMEOUT)
     const { error } = await current.finished
@@ -198,7 +216,7 @@ export function startPlayground(
   }
   const editor = new EditorView({
     parent: $('.editor'),
-    doc: load() ?? EXAMPLES[0]!.code,
+    doc: load() ?? EXAMPLES.find(({ id }) => id === 'hello')!.code,
     extensions: [
       basicSetup,
       javascript(),
@@ -208,13 +226,53 @@ export function startPlayground(
     ],
   })
 
+  /** One step for undo, so that nobody loses their own code. */
+  const setCode = (code: string) =>
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: code } })
+
+  const useImage = async (file: File) => {
+    if (state === 'printing') return
+    const message = $('.image-message')
+    message.classList.remove('bad')
+    try {
+      image = await readImage(file)
+      message.textContent = `${file.name}: ${image.width} × ${image.height} pixels`
+    } catch {
+      message.textContent = `${file.name} can’t be read as an image.`
+      message.classList.add('bad')
+      return
+    }
+    // Code that already prints the image may have changes in it, so keep it.
+    if (editor.state.doc.toString().includes('getImage()')) await preview()
+    else {
+      exampleSelect.value = IMAGE_EXAMPLE.id
+      setCode(IMAGE_EXAMPLE.code)
+    }
+  }
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0]
+    if (file) void useImage(file)
+    fileInput.value = '' // so that the same file can be chosen again after a change
+  })
+  // Paste and drop work anywhere, before the editor sees them. Text still goes to the editor.
+  const take = (event: ClipboardEvent | DragEvent, data: DataTransfer | null) => {
+    const file = root.isConnected && imageFileIn(data)
+    if (!file) return
+    event.preventDefault()
+    event.stopPropagation()
+    void useImage(file)
+  }
+  document.addEventListener('paste', (event) => take(event, event.clipboardData), true)
+  document.addEventListener('drop', (event) => take(event, event.dataTransfer), true)
+  document.addEventListener('dragover', (event) => {
+    if (root.isConnected && event.dataTransfer?.types.includes('Files')) event.preventDefault()
+  })
+
   const known = EXAMPLES.find(({ code }) => code === editor.state.doc.toString())
   if (known) exampleSelect.value = known.id
   else exampleSelect.selectedIndex = -1
   exampleSelect.addEventListener('change', () => {
-    const { code } = EXAMPLES.find(({ id }) => id === exampleSelect.value)!
-    // One step for undo, so that nobody loses their own code.
-    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: code } })
+    setCode(EXAMPLES.find(({ id }) => id === exampleSelect.value)!.code)
   })
   tapeSelect.addEventListener('change', preview)
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-connect]')) {

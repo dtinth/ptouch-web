@@ -1,6 +1,6 @@
 import type { EditorView } from 'codemirror'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { EXAMPLES } from '../../playground/examples.ts'
+import { EXAMPLES, IMAGE_EXAMPLE } from '../../playground/examples.ts'
 import { startPlayground } from '../../playground/playground.ts'
 import { runCode } from '../../playground/run-code.ts'
 import { SharedConnection } from '../../playground/shared-connection.ts'
@@ -9,7 +9,12 @@ import { VirtualPrinter } from '../../src/virtual/index.ts'
 import { FakeSerialPort } from './fakes.ts'
 
 /** Runs code on a virtual printer. */
-async function run(code: string, device = new VirtualPrinter(), timeout = 5_000) {
+async function run(
+  code: string,
+  device = new VirtualPrinter(),
+  timeout = 5_000,
+  image?: ImageBitmap,
+) {
   const lines: string[] = []
   const { finished } = runCode(code, {
     connect: () => device.connect(),
@@ -17,6 +22,7 @@ async function run(code: string, device = new VirtualPrinter(), timeout = 5_000)
     onConsole: (text) => text.startsWith('[vite]') || lines.push(text),
     onData: () => {},
     timeout,
+    image,
   })
   return { ...(await finished), device, lines }
 }
@@ -39,7 +45,8 @@ describe('the examples', () => {
     'high-resolution': 2,
     protocol: 4,
   }
-  it.each(EXAMPLES)('$title prints', async ({ id, code }) => {
+  const withoutImage = EXAMPLES.filter((example) => example !== IMAGE_EXAMPLE)
+  it.each(withoutImage)('$title prints', async ({ id, code }) => {
     const { error, device } = await run(code)
     expect(error).toBeUndefined()
     expect(device.violations).toEqual([])
@@ -48,13 +55,76 @@ describe('the examples', () => {
     expect(printed.includes(1) && printed.includes(0)).toBe(true)
   })
 
-  it.each(EXAMPLES.filter(({ id }) => id !== 'protocol'))(
+  it.each(withoutImage.filter(({ id }) => id !== 'protocol'))(
     '$title fits narrow tape',
     async ({ code }) => {
       const { error } = await run(code, new VirtualPrinter({ tape: tapeOfWidth(6) }))
       expect(error).toBeUndefined()
     },
   )
+})
+
+/** An image with a black frame, one pixel thick, and white inside. */
+function framed(width: number, height: number, thickness = 1): OffscreenCanvas {
+  const canvas = new OffscreenCanvas(width, height)
+  const context = canvas.getContext('2d')!
+  context.fillRect(0, 0, width, height)
+  context.fillStyle = 'white'
+  context.fillRect(thickness, thickness, width - 2 * thickness, height - 2 * thickness)
+  return canvas
+}
+
+describe('an image', () => {
+  /** Prints an image. Returns the label's size, its resolution, and where its black dots are. */
+  async function print(width: number, height: number, tapeWidth = 24, thickness = 1) {
+    const image = await createImageBitmap(framed(width, height, thickness))
+    const device = new VirtualPrinter({ tape: tapeOfWidth(tapeWidth) })
+    const { error } = await run(IMAGE_EXAMPLE.code, device, undefined, image)
+    expect(error).toBeUndefined()
+    expect(device.violations).toEqual([])
+    const { label, highResolution } = device.pieces[1]!.segments[0]!
+    const { data } = label!
+    const rows = Array.from({ length: label!.height }, (_, y) =>
+      data.subarray(y * label!.width, (y + 1) * label!.width).reduce((sum, dot) => sum + dot, 0),
+    )
+    const top = rows.findIndex(Boolean)
+    const bottom = rows.findLastIndex(Boolean)
+    return { width: label!.width, highResolution, top, bottom, rows }
+  }
+
+  it('that fits prints dot for dot, in the middle of the tape', async () => {
+    const { rows, ...rest } = await print(300, 100)
+    expect(rest).toEqual({ width: 300, highResolution: false, top: 14, bottom: 113 })
+    expect(rows.slice(14, 114)).toEqual([300, ...Array.from({ length: 98 }, () => 2), 300])
+    expect(await print(300, 128)).toMatchObject({ highResolution: false, top: 0, bottom: 127 })
+  })
+
+  it('that is taller than the print area is squished, in high resolution', async () => {
+    expect(await print(600, 200, 24, 4)).toMatchObject({
+      width: 600,
+      highResolution: true,
+      top: 14,
+      bottom: 113,
+    })
+    expect(await print(600, 256, 24, 4)).toMatchObject({ width: 600, top: 0, bottom: 127 })
+    // Narrower tape: 12 mm has 70 dots.
+    expect(await print(300, 100, 12, 4)).toMatchObject({
+      width: 300,
+      highResolution: true,
+      top: 10,
+      bottom: 59,
+    })
+  })
+
+  it('that is still too tall gets smaller, and keeps its shape', async () => {
+    // 1024 pixels squished to 512 dots, and then to a quarter.
+    expect(await print(2048, 1024, 24, 20)).toMatchObject({
+      width: 512,
+      highResolution: true,
+      top: 0,
+      bottom: 127,
+    })
+  })
 })
 
 describe('running code', () => {
@@ -203,6 +273,72 @@ describe('the page', () => {
     button('[data-disconnect]').click()
     await vi.waitFor(() => expect(port.closed).toBe(1))
     expect(button('[data-print]').hidden).toBe(true)
+  })
+
+  describe('takes an image', () => {
+    const file = async (canvas = framed(300, 100), name = 'frame.png') =>
+      new File([await canvas.convertToBlob()], name, { type: 'image/png' })
+    const transfer = (...items: (File | string)[]) => {
+      const data = new DataTransfer()
+      for (const item of items) {
+        if (typeof item === 'string') data.items.add(item, 'text/plain')
+        else data.items.add(item)
+      }
+      return data
+    }
+    const code = () => editor.state.doc.toString()
+    const printed = (length: string) =>
+      vi.waitFor(() => expect(captions()).toEqual(['blank, 24.6 mm', length]))
+
+    it('from a file', async () => {
+      const input = root.querySelector<HTMLInputElement>('input[type=file]')!
+      input.files = transfer(await file()).files
+      input.dispatchEvent(new Event('change'))
+      await printed('46.3 mm') // 300 dots and the margins
+      expect(text('.image-message')).toBe('frame.png: 300 × 100 pixels')
+      expect(text('.console')).toContain('300 × 100 pixels, printed as 300 × 100 dots')
+      expect(code()).toBe(IMAGE_EXAMPLE.code)
+      expect(root.querySelector<HTMLSelectElement>('[data-example]')!.value).toBe('image')
+    })
+
+    it('from the clipboard, also while the editor has the focus', async () => {
+      const paste = (data: DataTransfer) => {
+        const event = { clipboardData: data, bubbles: true, cancelable: true }
+        editor.contentDOM.dispatchEvent(new ClipboardEvent('paste', event))
+      }
+      editor.focus()
+      paste(transfer(await file(framed(400, 200, 4))))
+      await printed('32.2 mm') // 400 half dots and the margins
+      expect(code()).toBe(IMAGE_EXAMPLE.code)
+
+      // Changes in the code stay when the next image comes.
+      type(IMAGE_EXAMPLE.code.replace('threshold: 128', 'threshold: 100'))
+      paste(transfer(await file()))
+      await printed('46.3 mm')
+      expect(code()).toContain('threshold: 100')
+
+      type('')
+      paste(transfer('// text'))
+      expect(code()).toBe('// text')
+    })
+
+    it('from a drop', async () => {
+      const dataTransfer = transfer(await file())
+      const over = new DragEvent('dragover', { dataTransfer, bubbles: true, cancelable: true })
+      document.body.dispatchEvent(over)
+      expect(over.defaultPrevented).toBe(true)
+      root.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
+      await printed('46.3 mm')
+    })
+
+    it('but not a broken one', async () => {
+      const broken = new File(['nothing'], 'broken.png', { type: 'image/png' })
+      const event = { dataTransfer: transfer(broken), bubbles: true, cancelable: true }
+      root.dispatchEvent(new DragEvent('drop', event))
+      await vi.waitFor(() =>
+        expect(text('.image-message')).toBe('broken.png can’t be read as an image.'),
+      )
+    })
   })
 
   it('remembers the code', async () => {

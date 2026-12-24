@@ -28,6 +28,43 @@ nav {
   gap: 24px 32px;
   margin-top: 24px;
 }
+.image {
+  display: grid;
+  gap: 8px;
+  margin-top: 24px;
+  padding: 16px;
+  border: 2px dashed var(--line);
+  border-radius: 8px;
+}
+.image label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.image input {
+  max-width: 100%;
+  color: transparent; /* The page writes the name of the file itself. */
+  width: 8.5em;
+}
+.image input::file-selector-button {
+  padding: 8px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent);
+  color: light-dark(#fff, #10231d);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.image ul {
+  padding-left: 20px;
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+.image-message:empty {
+  display: none;
+}
 @media (min-width: 900px) {
   .columns {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

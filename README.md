@@ -12,8 +12,8 @@ Print labels on Brother P-touch printers from JavaScript, over Bluetooth or USB.
 > This is new. The first prints on a real PT-P710BT came out right, and more are under way: see
 > [real-world testing](#real-world-testing). Releases on npm start at 0.1.0.
 
-**[Try it in the playground](https://dtinth.github.io/ptouch-web/playground/)**: change the code and see
-the tape, with or without a printer.
+**[Try it in the playground](https://dtinth.github.io/ptouch-web/playground/)**: paste an image or
+change the code, and see the tape, with or without a printer.
 
 ## Print a label
 

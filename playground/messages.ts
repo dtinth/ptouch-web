@@ -1,6 +1,6 @@
 /** What the page tells the worker. */
 export type ToWorker =
-  | { type: 'run'; code: string }
+  | { type: 'run'; code: string; image?: ImageBitmap }
   /** The answer to a call. */
   | { type: 'answer'; call: number; error?: string; noResponseHint?: string }
   | { type: 'incoming'; connection: number; data: Uint8Array }

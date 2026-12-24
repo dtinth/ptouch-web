@@ -43,6 +43,14 @@ async function connect(): Promise<PrinterConnection> {
   }
 }
 
+let image: ImageBitmap | undefined
+
+/** The image that was chosen on the page. */
+async function getImage(): Promise<ImageBitmap> {
+  if (!image) throw new Error('Choose, paste or drop an image first.')
+  return image
+}
+
 const inPage = () => {
   throw new Error("In the playground, use connect() from 'playground' instead.")
 }
@@ -52,7 +60,7 @@ const MODULES: Record<string, object> = {
   'ptouch-web/virtual-printer': virtual,
   'ptouch-web/web-serial': { requestSerialConnection: inPage, openSerialConnection: inPage },
   'ptouch-web/web-usb': { requestUsbConnection: inPage, openUsbConnection: inPage },
-  playground: { connect },
+  playground: { connect, getImage },
 }
 Object.assign(globalThis, { playgroundModules: MODULES })
 
@@ -116,6 +124,7 @@ async function run(code: string): Promise<void> {
 addEventListener('message', ({ data: message }: MessageEvent<ToWorker>) => {
   switch (message.type) {
     case 'run':
+      image = message.image
       void run(message.code)
       break
     case 'answer':
