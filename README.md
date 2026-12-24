@@ -12,8 +12,8 @@ Print labels on Brother P-touch printers from JavaScript, over Bluetooth or USB.
 > This is new. The first prints on a real PT-P710BT came out right, and more are under way: see
 > [real-world testing](#real-world-testing). Releases on npm start at 0.1.0.
 
-**[Try it in the playground](https://dtinth.github.io/ptouch-web/playground/)**: paste an image or
-change the code, and see the tape, with or without a printer.
+**[Try it in the playground](https://dtinth.github.io/ptouch-web/playground/)**: paste or drop your
+images, see the tape, and print them.
 
 ## Print a label
 
@@ -89,12 +89,22 @@ without a gap, print it as one long label.
 ### Correct the cuts
 
 A printer may cut a little too early. Then each label loses its end, which shows up at the start of the
-next one. Measure how much, and set it as `cutOffset`:
+next one. These three images, for 24 mm tape, show how much:
 
-1. Open the [test bench](https://dtinth.github.io/ptouch-web/#staircase), and print the cutter's
-   staircase with a cut offset of 0.
-2. At the right end of label 1, find the last bar that touches the edge. Its number is the offset.
-3. Print it again with that offset, to check.
+![Cut test, label 1](docs/cut-test/cut-test-1.png)
+
+![Cut test, label 2](docs/cut-test/cut-test-2.png)
+
+![Cut test, label 3](docs/cut-test/cut-test-3.png)
+
+1. Save the images, and drop all three together on the
+   [playground](https://dtinth.github.io/ptouch-web/playground/).
+2. Print them. The page sets the margin and the cut offset to 0 for this.
+3. On labels 2 and 3, look at the edge next to the numbers. The highest number with black at that edge
+   is your cut offset. If the two labels differ, because the cut leans, use the number in the middle.
+4. Set the cut offset, and print them again. Now 0 is the highest number with black.
+
+In your own code, it is `cutOffset`:
 
 ```ts
 await printer.print([one, two, three], { cutOffset: 5 })

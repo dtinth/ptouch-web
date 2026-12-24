@@ -30,7 +30,8 @@ src/connection.ts what a connection must provide
 src/io/           Web Serial and WebUSB
 src/virtual/      the printer's side of the protocol
 test-bench/       a page for tests on a real printer
-playground/       a page to try the library: the code runs in a worker, the connection stays outside
+playground/       a page that prints images
+scripts/          a smoke test for the package, and the drawing of docs/cut-test
 ```
 
 - **`src/protocol`, `src/virtual` and the core know no browser and no Node.js.** `pnpm check` fails

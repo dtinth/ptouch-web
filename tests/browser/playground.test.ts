@@ -1,70 +1,11 @@
-import type { EditorView } from 'codemirror'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { EXAMPLES, IMAGE_EXAMPLE } from '../../playground/examples.ts'
-import { startPlayground } from '../../playground/playground.ts'
-import { runCode } from '../../playground/run-code.ts'
-import { SharedConnection } from '../../playground/shared-connection.ts'
+import { imageFilesIn, labelsFromImages, readImage } from '../../playground/image.ts'
+import { CUT_TEST, startPlayground } from '../../playground/playground.ts'
 import { PTouchPrinter, tapeOfWidth } from '../../src/index.ts'
-import { VirtualPrinter } from '../../src/virtual/index.ts'
+import { type TapePiece, VirtualPrinter } from '../../src/virtual/index.ts'
 import { FakeSerialPort } from './fakes.ts'
 
-/** Runs code on a virtual printer. */
-async function run(
-  code: string,
-  device = new VirtualPrinter(),
-  timeout = 5_000,
-  image?: ImageBitmap,
-) {
-  const lines: string[] = []
-  const { finished } = runCode(code, {
-    connect: () => device.connect(),
-    // Vite's development server writes a line of its own in each worker.
-    onConsole: (text) => text.startsWith('[vite]') || lines.push(text),
-    onData: () => {},
-    timeout,
-    image,
-  })
-  return { ...(await finished), device, lines }
-}
-
-const PRINT = `
-import { PTouchPrinter } from 'ptouch-web'
-import { connect } from 'playground'
-const printer = await PTouchPrinter.open(await connect())
-const height = printer.tape.printableDots
-await printer.print({ width: 200, height, data: new Uint8Array(200 * height).fill(1) })
-await printer.close()
-`
-
-describe('the examples', () => {
-  const PIECES: Record<string, number> = {
-    hello: 2,
-    thai: 2,
-    picture: 2,
-    batch: 4,
-    'high-resolution': 2,
-    protocol: 4,
-  }
-  const withoutImage = EXAMPLES.filter((example) => example !== IMAGE_EXAMPLE)
-  it.each(withoutImage)('$title prints', async ({ id, code }) => {
-    const { error, device } = await run(code)
-    expect(error).toBeUndefined()
-    expect(device.violations).toEqual([])
-    expect(device.pieces).toHaveLength(PIECES[id]!)
-    const printed = device.pieces.at(-1)!.segments[0]!.label!.data
-    expect(printed.includes(1) && printed.includes(0)).toBe(true)
-  })
-
-  it.each(withoutImage.filter(({ id }) => id !== 'protocol'))(
-    '$title fits narrow tape',
-    async ({ code }) => {
-      const { error } = await run(code, new VirtualPrinter({ tape: tapeOfWidth(6) }))
-      expect(error).toBeUndefined()
-    },
-  )
-})
-
-/** An image with a black frame, one pixel thick, and white inside. */
+/** An image with a black frame and white inside. */
 function framed(width: number, height: number, thickness = 1): OffscreenCanvas {
   const canvas = new OffscreenCanvas(width, height)
   const context = canvas.getContext('2d')!
@@ -74,279 +15,299 @@ function framed(width: number, height: number, thickness = 1): OffscreenCanvas {
   return canvas
 }
 
-describe('an image', () => {
-  /** Prints an image. Returns the label's size, its resolution, and where its black dots are. */
-  async function print(width: number, height: number, tapeWidth = 24, thickness = 1) {
-    const image = await createImageBitmap(framed(width, height, thickness))
-    const device = new VirtualPrinter({ tape: tapeOfWidth(tapeWidth) })
-    const { error } = await run(IMAGE_EXAMPLE.code, device, undefined, image)
-    expect(error).toBeUndefined()
-    expect(device.violations).toEqual([])
-    const { label, highResolution } = device.pieces[1]!.segments[0]!
-    const { data } = label!
-    const rows = Array.from({ length: label!.height }, (_, y) =>
-      data.subarray(y * label!.width, (y + 1) * label!.width).reduce((sum, dot) => sum + dot, 0),
-    )
-    const top = rows.findIndex(Boolean)
-    const bottom = rows.findLastIndex(Boolean)
-    return { width: label!.width, highResolution, top, bottom, rows }
+const pngFile = async (canvas: OffscreenCanvas, name: string) =>
+  new File([await canvas.convertToBlob()], name, { type: 'image/png' })
+
+function transfer(...files: File[]): DataTransfer {
+  const data = new DataTransfer()
+  for (const file of files) data.items.add(file)
+  return data
+}
+
+const cutTestFiles = () =>
+  Promise.all(
+    CUT_TEST.map(async (url, index) => {
+      const data = await (await fetch(url)).blob()
+      return new File([data], `cut-test-${index + 1}.png`, { type: 'image/png' })
+    }),
+  )
+
+describe('a label from an image', () => {
+  /** The size of the label, its resolution, and the rows and columns that its black dots reach. */
+  const label = (width: number, height: number, { tape = 24, thickness = 1 } = {}) => {
+    const image = framed(width, height, thickness).transferToImageBitmap()
+    const { labels, highResolution } = labelsFromImages([image], tapeOfWidth(tape))
+    return { ...extent(labels[0]!.bitmap), highResolution }
+  }
+  const extent = (bitmap: { width: number; height: number; data: Uint8Array }) => {
+    const dots = [...bitmap.data.keys()].filter((i) => bitmap.data[i])
+    const rows = dots.map((i) => Math.floor(i / bitmap.width))
+    return {
+      width: bitmap.width,
+      height: bitmap.height,
+      top: rows[0],
+      bottom: rows.at(-1),
+      black: dots.length,
+    }
   }
 
-  it('that fits prints dot for dot, in the middle of the tape', async () => {
-    const { rows, ...rest } = await print(300, 100)
-    expect(rest).toEqual({ width: 300, highResolution: false, top: 14, bottom: 113 })
-    expect(rows.slice(14, 114)).toEqual([300, ...Array.from({ length: 98 }, () => 2), 300])
-    expect(await print(300, 128)).toMatchObject({ highResolution: false, top: 0, bottom: 127 })
-  })
-
-  it('that is taller than the print area is squished, in high resolution', async () => {
-    expect(await print(600, 200, 24, 4)).toMatchObject({
-      width: 600,
-      highResolution: true,
+  it('has a dot for each pixel, in the middle of the tape', () => {
+    expect(label(300, 100)).toEqual({
+      width: 300,
+      height: 128,
       top: 14,
       bottom: 113,
+      black: 2 * 300 + 2 * 98,
+      highResolution: false,
     })
-    expect(await print(600, 256, 24, 4)).toMatchObject({ width: 600, top: 0, bottom: 127 })
-    // Narrower tape: 12 mm has 70 dots.
-    expect(await print(300, 100, 12, 4)).toMatchObject({
-      width: 300,
-      highResolution: true,
-      top: 10,
-      bottom: 59,
-    })
+    expect(label(50, 128)).toMatchObject({ top: 0, bottom: 127, highResolution: false })
   })
 
-  it('that is still too tall gets smaller, and keeps its shape', async () => {
-    // 1024 pixels squished to 512 dots, and then to a quarter.
-    expect(await print(2048, 1024, 24, 20)).toMatchObject({
-      width: 512,
-      highResolution: true,
-      top: 0,
-      bottom: 127,
+  it.each([
+    [600, 200, 24, { width: 600, height: 128, top: 14, bottom: 113 }],
+    [600, 256, 24, { width: 600, height: 128, top: 0, bottom: 127 }],
+    [600, 100, 12, { width: 600, height: 70, top: 10, bottom: 59 }],
+  ])('squishes %i × %i pixels on %i mm tape', (width, height, tape, expected) => {
+    const actual = label(width, height, { tape, thickness: 4 })
+    expect(actual).toMatchObject({ ...expected, highResolution: true })
+  })
+
+  it('makes the whole image smaller if it is still too tall', () => {
+    const actual = label(2000, 1024, { thickness: 24 })
+    const expected = { width: 500, height: 128, top: 0, bottom: 127, highResolution: true }
+    expect(actual).toMatchObject(expected)
+  })
+
+  it('keeps the size of an image that fits next to a taller one', () => {
+    const images = [framed(300, 100), framed(600, 200, 4)].map((c) => c.transferToImageBitmap())
+    const { labels, highResolution } = labelsFromImages(images, tapeOfWidth(24))
+    expect(highResolution).toBe(true)
+    expect(labels.map(({ bitmap }) => extent(bitmap))).toMatchObject([
+      { width: 600, top: 14, bottom: 113, black: 2 * (2 * 300 + 2 * 98) },
+      { width: 600, top: 14, bottom: 113 },
+    ])
+  })
+
+  it('has the order of the file names', () => {
+    const names = ['label-10.png', 'label-9.png', 'notes.txt', 'label-1.png']
+    const files = names.map((name) => {
+      return new File([''], name, { type: name.endsWith('png') ? 'image/png' : 'text/plain' })
     })
+    const sorted = imageFilesIn(transfer(...files)).map(({ name }) => name)
+    expect(sorted).toEqual(['label-1.png', 'label-9.png', 'label-10.png'])
   })
 })
 
-describe('running code', () => {
-  it('shows what the code writes to the console', async () => {
-    const { lines } = await run(
-      "console.log('a', 1, { b: [2] }, new Uint8Array(2)); console.warn()",
-    )
-    expect(lines).toEqual(['a 1 {"b":[2]} Uint8Array(2) [0, 0]', ''])
-  })
+describe('the cut test', () => {
+  const NUMBERS = Array.from({ length: 15 }, (_, row) => row - 3)
 
-  it('says which line failed', async () => {
-    expect((await run("\n\nthrow new Error('Oh no')")).error).toBe('Line 3: Oh no')
-    expect(
-      (await run('setTimeout(() => {\n  nothing()\n})\nawait new Promise(() => {})')).error,
-    ).toBe('Line 2: nothing is not defined')
-    expect((await run('let a = ;')).error).toMatch(/Unexpected token/)
-  })
-
-  it("passes on the library's errors with their code", async () => {
-    const { error } = await run(PRINT, new VirtualPrinter({ tape: null }))
-    expect(error).toMatch(/no-tape/)
-  })
-
-  it('explains connections that a worker can’t open', async () => {
-    const code = "import { requestSerialConnection } from 'ptouch-web/web-serial'\n"
-    const { error } = await run(`${code}await requestSerialConnection()`)
-    expect(error).toMatch(/use connect\(\) from 'playground'/)
-  })
-
-  it('stops an endless loop', async () => {
-    expect((await run('while (true) {}', undefined, 300)).error).toMatch(/still ran after 0.3 s/)
-  })
-})
-
-describe('SharedConnection', () => {
-  it('serves one run after another', async () => {
-    const device = new VirtualPrinter()
-    const shared = new SharedConnection(device.connect(), () => {})
-    for (let i = 1; i <= 2; i++) {
-      const { finished } = runCode(PRINT, {
-        connect: () => shared.open(),
-        onConsole: () => {},
-        onData: () => {},
-      })
-      expect(await finished).toEqual({})
-      expect(device.pagesPrinted).toBe(i)
+  /** Does what the label says: finds the highest number with black at the edge. */
+  function read({ segments }: TapePiece, numbers: readonly number[]): number | undefined {
+    // What each row has in the first two dots of the piece: the printer's gap can be one of them.
+    const edge = (row: number) => {
+      const y = 8 + row * 8
+      let x = 0
+      for (const { label, gap, margin, length } of segments) {
+        for (; x < 2 && label && x < length; x++) {
+          const column = x - gap - margin
+          if (column >= 0 && label.data[y * label.width + column]) return true
+        }
+        x = Math.max(x, 0)
+        if (x >= 2) break
+      }
+      return false
     }
-  })
+    const touched = numbers.filter((_, row) => edge(row))
+    return touched.length > 0 ? Math.max(...touched) : undefined
+  }
 
-  it('takes nothing more from a run that is over', async () => {
-    const shared = new SharedConnection(new VirtualPrinter().connect(), () => {})
-    const old = shared.open()
-    const printer = await PTouchPrinter.open(shared.open())
-    await expect(old.write(new Uint8Array(1))).rejects.toThrow(/closed/)
-    await printer.refreshStatus()
-  })
+  /** Prints the test on a printer with a bad cutter, and reads both labels. */
+  async function readings(cutsEarlyBy: number, cutOffset: number) {
+    const images = await Promise.all((await cutTestFiles()).map(readImage))
+    const { labels, highResolution } = labelsFromImages(images, tapeOfWidth(24))
+    expect(highResolution).toBe(false)
+    const device = new VirtualPrinter({ cutsEarlyBy })
+    const printer = await PTouchPrinter.open(device.connect())
+    const options = { margin: 0, cutOffset }
+    await printer.print(
+      labels.map(({ bitmap }) => bitmap),
+      options,
+    )
+    expect(device.violations).toEqual([])
+    const [, , second, third] = device.pieces
+    return [read(second!, NUMBERS), read(third!, NUMBERS.toReversed())]
+  }
 
-  it('tells the run and the page when the printer is gone', async () => {
-    const device = new VirtualPrinter()
-    const onLost = vi.fn()
-    const shared = new SharedConnection(device.connect(), onLost)
-    const printer = await PTouchPrinter.open(shared.open())
-    device.disconnect()
-    await vi.waitFor(() => expect(onLost).toHaveBeenCalledOnce())
-    await expect(printer.refreshStatus()).rejects.toMatchObject({ code: 'disconnected' })
-    expect(() => shared.open()).toThrow(/disconnected/)
+  it.each(NUMBERS)('shows %i, and that number corrects the cuts', async (early) => {
+    expect(await readings(early, 0)).toEqual([early, early])
+    expect(await readings(early, early)).toEqual([0, 0])
   })
 })
 
 describe('the page', () => {
   let root: HTMLElement
-  let editor: EditorView
+  let stop: () => void
 
-  const open = () => {
-    editor = startPlayground(root, { delay: 10 })
-  }
   beforeEach(() => {
     localStorage.clear()
     root = document.createElement('div')
     document.body.append(root)
-    open()
+    stop = startPlayground(root)
   })
   afterEach(() => {
-    editor.destroy()
+    stop()
     root.remove()
     vi.restoreAllMocks()
   })
 
   const text = (selector: string) => root.querySelector(selector)!.textContent
-  const captions = () =>
-    [...root.querySelectorAll('.pieces figcaption')].map((caption) => caption.textContent)
-  const type = (code: string) =>
-    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: code } })
-  const choose = (selector: string, value: string) => {
-    const select = root.querySelector<HTMLSelectElement>(selector)!
-    select.value = value
-    select.dispatchEvent(new Event('change'))
+  const items = () => [...root.querySelectorAll('.images li')].map((item) => item.textContent)
+  const button = (selector: string) => root.querySelector<HTMLButtonElement>(selector)!
+  const input = (selector: string) => root.querySelector<HTMLInputElement>(selector)!
+  const set = (selector: string, value: string) => {
+    input(selector).value = value
+    input(selector).dispatchEvent(new Event('input'))
   }
+  const drop = (...files: File[]) => {
+    const event = { dataTransfer: transfer(...files), bubbles: true, cancelable: true }
+    document.body.dispatchEvent(new DragEvent('drop', event))
+  }
+  const shows = (...captions: string[]) =>
+    vi.waitFor(() => {
+      const shown = [...root.querySelectorAll('.pieces figcaption')].map((c) => c.textContent)
+      expect(shown).toEqual(['blank, 24.6 mm', ...captions])
+    })
 
-  it('shows the tape, and follows the code', async () => {
-    await vi.waitFor(() => expect(captions()).toHaveLength(2))
-    expect(text('.log')).toContain('phase-change, printing')
-    type(PRINT.replace('200, height', '360, height').replace('200 *', '360 *'))
-    // 360 dots and two margins of 14.
-    await vi.waitFor(() => expect(captions()).toEqual(['blank, 24.6 mm', '54.8 mm']))
-    choose('[data-example]', 'batch')
-    await vi.waitFor(() => expect(captions()).toHaveLength(4))
-    expect(text('.console')).toContain('Label 3 of 3: done')
+  it('takes files', async () => {
+    input('input[type=file]').files = transfer(await pngFile(framed(300, 100), 'frame.png')).files
+    input('input[type=file]').dispatchEvent(new Event('change'))
+    await shows('46.3 mm') // 300 dots and two margins of 14
+    expect(items()).toEqual(['frame.png: 300 × 100 pixels, printed as 300 × 100 dots'])
   })
 
-  it('keeps the last tape while the code is broken', async () => {
-    await vi.waitFor(() => expect(captions()).toHaveLength(2))
-    type('const a =')
-    await vi.waitFor(() => expect(text('.problem')).toMatch(/Unexpected end/))
-    expect(captions()).toHaveLength(2)
-    expect(root.querySelector('.pieces')!.classList).toContain('old')
+  it('takes what is pasted', async () => {
+    const clipboardData = transfer(await pngFile(framed(400, 200, 4), 'image.png'))
+    const event = { clipboardData, bubbles: true, cancelable: true }
+    document.body.dispatchEvent(new ClipboardEvent('paste', event))
+    await shows('32.2 mm') // 400 half dots and the margins
+    expect(items()).toEqual([
+      'image.png: 400 × 200 pixels, printed as 400 × 100 dots in high resolution',
+    ])
   })
 
-  it('uses the chosen tape', async () => {
-    await vi.waitFor(() => expect(captions()).toHaveLength(2))
-    const heights = () => [...root.querySelectorAll('canvas')].map((canvas) => canvas.height)
-    choose('[data-tape]', '12')
-    await vi.waitFor(() => expect(heights()).toEqual([84, 84]))
+  it('takes several files that are dropped, one label each', async () => {
+    const dataTransfer = transfer(await pngFile(framed(300, 100), 'a.png'))
+    const over = new DragEvent('dragover', { dataTransfer, bubbles: true, cancelable: true })
+    document.body.dispatchEvent(over)
+    expect(over.defaultPrevented).toBe(true)
+
+    const second = await pngFile(framed(300, 100), 'label 2.png')
+    drop(second, await pngFile(framed(400, 100), 'label 1.png'))
+    await shows('60.4 mm', '46.4 mm')
+    expect(items().map((item) => item.split(':')[0])).toEqual(['label 1.png', 'label 2.png'])
   })
 
-  it('prints on a real printer only when asked', async () => {
+  it('says which file is broken, and keeps the labels', async () => {
+    const good = await pngFile(framed(300, 100), 'good.png')
+    drop(good)
+    await shows('46.3 mm')
+    drop(good, new File(['nothing'], 'broken.png', { type: 'image/png' }))
+    await vi.waitFor(() => {
+      expect(text('.problem')).toBe('broken.png can’t be read as an image.')
+    })
+    await shows('46.3 mm')
+  })
+
+  it('follows the settings', async () => {
+    drop(await pngFile(framed(300, 60), 'frame.png'))
+    await shows('46.3 mm')
+    set('[data-margin]', '0')
+    await shows('42.3 mm')
+    set('[data-margin]', '-1')
+    await vi.waitFor(() => expect(text('.problem')).toMatch(/margin must be 0 to 900/))
+    set('[data-margin]', '14')
+    set('[data-tape]', '12')
+    await vi.waitFor(() => {
+      const heights = [...root.querySelectorAll('canvas')].map((canvas) => canvas.height)
+      expect(heights).toEqual([84, 84])
+    })
+    expect(text('.problem')).toBe('')
+  })
+
+  it('prints on a real printer', async () => {
     const device = new VirtualPrinter({ tape: tapeOfWidth(12) })
     const port = new FakeSerialPort(device)
     vi.spyOn(navigator.serial, 'requestPort').mockResolvedValue(port.asPort())
-    const button = (selector: string) => root.querySelector<HTMLButtonElement>(selector)!
-    type(PRINT)
     button('[data-connect="bluetooth"]').click()
     await vi.waitFor(() => expect(text('.message')).toBe('Connected: PT-P710BT, 12 mm tape.'))
-    expect(root.querySelector<HTMLSelectElement>('[data-tape]')!.value).toBe('12')
-    type(PRINT.replaceAll('200', '300'))
-    await vi.waitFor(() => expect(captions()).toEqual(['blank, 24.6 mm', '46.3 mm']))
-    expect(device.pieces).toHaveLength(0)
+    expect(input('[data-tape]').value).toBe('12')
+    expect(button('[data-print]').disabled).toBe(true)
 
-    for (let times = 1; times <= 2; times++) {
-      button('[data-print]').click()
-      expect(button('[data-print]').disabled).toBe(true)
-      await vi.waitFor(() => expect(text('.message')).toBe('Printed.'))
-      expect(device.pieces).toHaveLength(2 * times)
-    }
+    drop(await pngFile(framed(300, 60), 'a.png'), await pngFile(framed(300, 60), 'b.png'))
+    await shows('46.3 mm', '46.4 mm')
+    expect(device.pieces).toHaveLength(0)
+    button('[data-print]').click()
+    expect(button('[data-print]').disabled).toBe(true)
+    await vi.waitFor(() => expect(text('.message')).toBe('Printed 2 labels.'))
+    expect(device.pieces).toHaveLength(3)
+    expect(device.violations).toEqual([])
+    expect(text('.log')).toContain('phase-change, printing')
+
+    // Someone changes the tape between two prints.
+    device.loadTape(tapeOfWidth(24))
+    button('[data-print]').click()
+    await vi.waitFor(() => expect(text('.message')).toMatch(/has 24 mm tape. Check the labels/))
+    expect(device.pieces).toHaveLength(3)
+    button('[data-print]').click()
+    await vi.waitFor(() => expect(text('.message')).toBe('Printed 2 labels.'))
     expect(port.opened).toBe(1)
+
     button('[data-disconnect]').click()
     await vi.waitFor(() => expect(port.closed).toBe(1))
     expect(button('[data-print]').hidden).toBe(true)
   })
 
-  describe('takes an image', () => {
-    const file = async (canvas = framed(300, 100), name = 'frame.png') =>
-      new File([await canvas.convertToBlob()], name, { type: 'image/png' })
-    const transfer = (...items: (File | string)[]) => {
-      const data = new DataTransfer()
-      for (const item of items) {
-        if (typeof item === 'string') data.items.add(item, 'text/plain')
-        else data.items.add(item)
-      }
-      return data
-    }
-    const code = () => editor.state.doc.toString()
-    const printed = (length: string) =>
-      vi.waitFor(() => expect(captions()).toEqual(['blank, 24.6 mm', length]))
+  it('stops between two labels, and notices when the printer goes away', async () => {
+    const device = new VirtualPrinter({ msPerLine: 1 })
+    const port = new FakeSerialPort(device)
+    vi.spyOn(navigator.serial, 'requestPort').mockResolvedValue(port.asPort())
+    button('[data-connect="bluetooth"]').click()
+    await vi.waitFor(() => expect(text('.message')).toMatch(/^Connected/))
+    drop(await pngFile(framed(200, 60), 'a.png'), await pngFile(framed(200, 60), 'b.png'))
+    await shows('32.2 mm', '32.3 mm')
+    button('[data-print]').click()
+    await vi.waitFor(() => expect(text('.message')).toBe('Printing label 1 of 2…'))
+    button('[data-stop]').click()
+    await vi.waitFor(() => expect(text('.message')).toBe('Stopped.'))
+    expect(device.held).toEqual([])
+    expect(device.pieces.filter(({ segments }) => segments.some((s) => s.label))).toHaveLength(1)
 
-    it('from a file', async () => {
-      const input = root.querySelector<HTMLInputElement>('input[type=file]')!
-      input.files = transfer(await file()).files
-      input.dispatchEvent(new Event('change'))
-      await printed('46.3 mm') // 300 dots and the margins
-      expect(text('.image-message')).toBe('frame.png: 300 × 100 pixels')
-      expect(text('.console')).toContain('300 × 100 pixels, printed as 300 × 100 dots')
-      expect(code()).toBe(IMAGE_EXAMPLE.code)
-      expect(root.querySelector<HTMLSelectElement>('[data-example]')!.value).toBe('image')
-    })
-
-    it('from the clipboard, also while the editor has the focus', async () => {
-      const paste = (data: DataTransfer) => {
-        const event = { clipboardData: data, bubbles: true, cancelable: true }
-        editor.contentDOM.dispatchEvent(new ClipboardEvent('paste', event))
-      }
-      editor.focus()
-      paste(transfer(await file(framed(400, 200, 4))))
-      await printed('32.2 mm') // 400 half dots and the margins
-      expect(code()).toBe(IMAGE_EXAMPLE.code)
-
-      // Changes in the code stay when the next image comes.
-      type(IMAGE_EXAMPLE.code.replace('threshold: 128', 'threshold: 100'))
-      paste(transfer(await file()))
-      await printed('46.3 mm')
-      expect(code()).toContain('threshold: 100')
-
-      type('')
-      paste(transfer('// text'))
-      expect(code()).toBe('// text')
-    })
-
-    it('from a drop', async () => {
-      const dataTransfer = transfer(await file())
-      const over = new DragEvent('dragover', { dataTransfer, bubbles: true, cancelable: true })
-      document.body.dispatchEvent(over)
-      expect(over.defaultPrevented).toBe(true)
-      root.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
-      await printed('46.3 mm')
-    })
-
-    it('but not a broken one', async () => {
-      const broken = new File(['nothing'], 'broken.png', { type: 'image/png' })
-      const event = { dataTransfer: transfer(broken), bubbles: true, cancelable: true }
-      root.dispatchEvent(new DragEvent('drop', event))
-      await vi.waitFor(() =>
-        expect(text('.image-message')).toBe('broken.png can’t be read as an image.'),
-      )
-    })
+    port.lose()
+    await vi.waitFor(() => expect(text('.message')).toMatch(/disconnected/))
+    expect(button('[data-connect="bluetooth"]').hidden).toBe(false)
   })
 
-  it('remembers the code', async () => {
-    type('// mine')
-    await vi.waitFor(() => expect(text('.pieces')).toBe('Nothing was printed.'))
-    editor.destroy()
-    open()
-    expect(editor.state.doc.toString()).toBe('// mine')
-    expect(root.querySelector<HTMLSelectElement>('[data-example]')!.value).toBe('')
+  it('sets the numbers for the cut test, and puts them back', async () => {
+    set('[data-margin]', '20')
+    set('[data-offset]', '3')
+    button('[data-cut-test]').click()
+    await vi.waitFor(() => expect(items()).toHaveLength(3))
+    const settings = () => ['[data-margin]', '[data-offset]'].map((name) => input(name).value)
+    expect(settings()).toEqual(['0', '0'])
+    expect([...root.querySelectorAll('.files a')].map((a) => a.getAttribute('download'))).toEqual([
+      'cut-test-1.png',
+      'cut-test-2.png',
+      'cut-test-3.png',
+    ])
+
+    set('[data-offset]', '5')
+    drop(await pngFile(framed(300, 100), 'mine.png'))
+    await vi.waitFor(() => expect(items()).toHaveLength(1))
+    expect(settings()).toEqual(['20', '5'])
+
+    // The offset belongs to the printer, so the page still has it next time.
+    stop()
+    stop = startPlayground(root)
+    expect(settings()).toEqual(['14', '5'])
   })
 })

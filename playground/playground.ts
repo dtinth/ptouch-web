@@ -1,158 +1,201 @@
-import { javascript } from '@codemirror/lang-javascript'
-import { basicSetup, EditorView } from 'codemirror'
-import { PTouchPrinter, type Tape, TAPES, tapeOfWidth } from '../src/index.ts'
+import {
+  type PrintOptions,
+  type PrinterConnection,
+  PTouchPrinter,
+  TAPES,
+  tapeOfWidth,
+} from '../src/index.ts'
 import { isSerialSupported, requestSerialConnection } from '../src/io/web-serial.ts'
 import { isUsbSupported, requestUsbConnection } from '../src/io/web-usb.ts'
-import { StatusReader } from '../src/protocol/index.ts'
-import { type TapePiece, VirtualPrinter } from '../src/virtual/index.ts'
+import { LIMITS, MAX_CUT_OFFSET } from '../src/protocol/index.ts'
+import { VirtualPrinter } from '../src/virtual/index.ts'
 import { Log } from '../test-bench/log.ts'
 import { errorText } from '../test-bench/session.ts'
 import { tapeView } from '../test-bench/tape-view.ts'
-import { EXAMPLES, IMAGE_EXAMPLE } from './examples.ts'
-import { imageFileIn, readImage } from './image.ts'
-import { type Run, runCode } from './run-code.ts'
-import { SharedConnection } from './shared-connection.ts'
+import { imageFilesIn, type ImageJob, labelsFromImages, readImage } from './image.ts'
+
+/** The files that show the cut offset. `scripts/draw-cut-test.mjs` draws them. */
+export const CUT_TEST = [
+  new URL('../docs/cut-test/cut-test-1.png', import.meta.url).href,
+  new URL('../docs/cut-test/cut-test-2.png', import.meta.url).href,
+  new URL('../docs/cut-test/cut-test-3.png', import.meta.url).href,
+]
+const isCutTest = (name: string) => /^cut-test-\d/.test(name)
 
 const PAGE = `
   <header>
     <h1>ptouch-web playground</h1>
-    <p>Paste an image or change the code, and see the tape that would come out. A virtual printer draws it, so you need no real one.</p>
+    <p>Print your images on label tape. You see the tape first, and you need no printer for that.</p>
     <nav>
       <a href="https://github.com/dtinth/ptouch-web#readme">Read the guide</a>
       <a href="../">Test a real printer</a>
     </nav>
   </header>
   <section class="image">
-    <h2>Print an image</h2>
     <label>
-      <input type="file" accept="image/*" aria-label="Choose an image">
-      <span>or paste it, or drop it anywhere on this page.</span>
+      <input type="file" accept="image/*" multiple aria-label="Choose images">
+      <span>or paste them, or drop them anywhere on this page.</span>
     </label>
-    <p class="image-message" role="status"></p>
     <ul>
       <li>Up to <span data-dots></span> pixels tall: one pixel is one dot, in the middle of the tape.</li>
       <li>Taller: it counts as 360 dpi, so its height is squished to half, in high resolution.</li>
       <li>Still too tall: the whole image gets smaller, until it fits.</li>
+      <li>Several images: one label each, in the order of their names.</li>
     </ul>
   </section>
-  <div class="columns">
-    <section class="code" aria-label="Code">
-      <div class="settings">
-        <label class="field">Example <select data-example></select></label>
-        <label class="field">Tape <select data-tape></select></label>
-      </div>
-      <div class="editor"></div>
-    </section>
-    <section class="output" aria-label="Result">
-      <p class="problem bad" role="alert"></p>
-      <div class="pieces"></div>
-      <h2>Console</h2>
-      <pre class="console"></pre>
-      <details>
-        <summary>Data to and from the printer</summary>
-        <pre class="log"></pre>
-      </details>
-      <h2>Print it for real</h2>
-      <div class="buttons">
-        <button data-print hidden>Print on the real printer</button>
-        <button data-stop class="quiet" hidden>Stop</button>
-        <button data-connect="bluetooth" class="quiet">Connect over Bluetooth</button>
-        <button data-connect="usb" class="quiet">Connect over USB</button>
-        <button data-disconnect class="quiet" hidden>Disconnect</button>
-      </div>
-      <p class="message" role="status"></p>
-    </section>
+  <div class="settings">
+    <label class="field">Tape <select data-tape></select></label>
+    <label class="field">Margin, in dots <input data-margin type="number" min="0" max="${LIMITS.normal.maxMargin}"></label>
+    <label class="field">Cut offset, in dots <input data-offset type="number" min="${-MAX_CUT_OFFSET}" max="${MAX_CUT_OFFSET}"></label>
   </div>
+  <section class="output" aria-label="Tape">
+    <p class="problem bad" role="alert"></p>
+    <div class="pieces">The tape shows here.</div>
+    <ul class="images" role="status"></ul>
+  </section>
+  <section class="output" aria-label="Printer">
+    <div class="buttons">
+      <button data-print hidden>Print</button>
+      <button data-stop class="quiet" hidden>Stop</button>
+      <button data-connect="bluetooth">Connect over Bluetooth</button>
+      <button data-connect="usb">Connect over USB</button>
+      <button data-disconnect class="quiet" hidden>Disconnect</button>
+    </div>
+    <p class="message" role="status"></p>
+    <details>
+      <summary>Data to and from the printer</summary>
+      <pre class="log"></pre>
+    </details>
+  </section>
+  <section class="cut-test">
+    <h2>Are the cuts in the wrong place?</h2>
+    <p>Some printers always cut a little early or late. These images, for 24 mm tape, show how much.</p>
+    <ol>
+      <li>Save the three images, and drop them on this page together. Or <button data-cut-test class="quiet">load them here</button>
+        <div class="files"></div>
+      </li>
+      <li>Print them. The page sets the margin and the cut offset to 0 for this.</li>
+      <li>On the second and the third label, look at the edge next to the numbers. The highest number with black at that edge is your cut offset. If the two labels differ, use the number in the middle.</li>
+      <li>Set the cut offset, and print them again. Now 0 is the highest number with black.</li>
+    </ol>
+  </section>
 `
 
-const KEY = 'ptouch-web playground'
-/** Code that waits forever, for example for an answer that never comes, must not run forever. */
-const PREVIEW_TIMEOUT = 5_000
+const KEY = 'ptouch-web cut offset'
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
-export interface PlaygroundOptions {
-  /** How long to wait after a change before the code runs, in milliseconds. */
-  delay?: number
-}
-
-/** Fills `root` with the playground. Returns its editor. */
-export function startPlayground(
-  root: HTMLElement,
-  { delay = 400 }: PlaygroundOptions = {},
-): EditorView {
+/** Fills `root` with the playground. Returns a function that takes it away. */
+export function startPlayground(root: HTMLElement): () => void {
   root.innerHTML = PAGE
   const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!
-  const exampleSelect = $<HTMLSelectElement>('[data-example]')
   const tapeSelect = $<HTMLSelectElement>('[data-tape]')
-  exampleSelect.append(...EXAMPLES.map(({ id, title }) => new Option(title, id)))
+  const marginInput = $<HTMLInputElement>('[data-margin]')
+  const offsetInput = $<HTMLInputElement>('[data-offset]')
+  const fileInput = $<HTMLInputElement>('input[type=file]')
   tapeSelect.append(...TAPES.map(({ widthMm }) => new Option(`${widthMm} mm`, String(widthMm))))
   tapeSelect.value = '24'
-  const fileInput = $<HTMLInputElement>('input[type=file]')
+  marginInput.value = String(LIMITS.normal.defaultMargin)
+  offsetInput.value = loadOffset()
 
-  let run: Run | undefined
-  let image: ImageBitmap | undefined
-  let shared: SharedConnection | undefined
+  let images: { name: string; image: ImageBitmap }[] = []
+  /** The margin from before the cut test, while that is loaded. */
+  let usualMargin: string | undefined
+  let printer: PTouchPrinter | undefined
   let state: 'idle' | 'connecting' | 'printing' = 'idle'
+  let stopping: AbortController | undefined
+  const log = new Log((line) => $('.log').append(`${line}\n`))
 
   const say = (text: string, bad = false) => {
     $('.message').textContent = text
     $('.message').classList.toggle('bad', bad)
+    if (text) log.add(text)
   }
 
   const refresh = () => {
     const busy = state !== 'idle'
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-connect]')) {
       const supported = button.dataset['connect'] === 'usb' ? isUsbSupported() : isSerialSupported()
-      button.hidden = shared !== undefined
+      button.hidden = printer !== undefined
       button.disabled = busy || !supported
     }
-    $('[data-print]').hidden = $('[data-disconnect]').hidden = !shared
-    $<HTMLButtonElement>('[data-print]').disabled = busy
+    $('[data-print]').hidden = $('[data-disconnect]').hidden = !printer
+    $<HTMLButtonElement>('[data-print]').disabled = busy || images.length === 0
     $<HTMLButtonElement>('[data-disconnect]').disabled = busy
     $('[data-stop]').hidden = state !== 'printing'
-    exampleSelect.disabled = tapeSelect.disabled = fileInput.disabled = state === 'printing'
   }
 
-  /** Runs the code once, and shows what it writes to the console and to the printer. */
-  const start = (connect: () => ReturnType<VirtualPrinter['connect']>, timeout?: number): Run => {
-    run?.stop()
-    for (const selector of ['.console', '.log', '.problem']) $(selector).textContent = ''
-    const log = new Log((line) => $('.log').append(`${line}\n`))
-    const reader = new StatusReader()
-    return (run = runCode(editor.state.doc.toString(), {
-      connect,
-      image,
-      onConsole: (text) => $('.console').append(`${text}\n`),
-      onData: (direction, data) => {
-        log.data(direction, data)
-        if (direction === 'in') for (const status of reader.push(data)) log.status(status)
-      },
-      ...(timeout === undefined ? {} : { timeout }),
-    }))
+  /** What to print now, with every setting. */
+  const makeJob = (): ImageJob & { options: PrintOptions } => {
+    const tape = tapeOfWidth(Number(tapeSelect.value))
+    const job = labelsFromImages(
+      images.map(({ image }) => image),
+      tape,
+    )
+    const { highResolution } = job
+    // The page has normal dots everywhere, because that is what someone can measure on the tape.
+    const margin = marginInput.valueAsNumber * (highResolution ? 2 : 1)
+    return { ...job, options: { highResolution, margin, cutOffset: offsetInput.valueAsNumber } }
   }
 
+  let previews = 0
   const preview = async () => {
-    if (state === 'printing') return
-    const tape: Tape = tapeOfWidth(Number(tapeSelect.value))
+    const id = ++previews
+    const tape = tapeOfWidth(Number(tapeSelect.value))
     $('[data-dots]').textContent = String(tape.printableDots)
-    const device = new VirtualPrinter({ tape })
-    const current = start(() => device.connect(), PREVIEW_TIMEOUT)
-    const { error } = await current.finished
-    if (run !== current) return // something newer runs
-    run = undefined
-    const { held } = device
-    const length = held.reduce((sum, segment) => sum + segment.length, 0)
-    const inside: TapePiece | undefined =
-      held.length > 0 ? { tape, segments: held, length } : undefined
-    const nothing = device.pieces.length === 0 && !inside
-    $('.problem').textContent = [error, ...device.violations].filter(Boolean).join('\n')
-    // While someone types, the code is broken most of the time. Keep the last tape until there is a new one.
-    if (error && nothing) $('.pieces').classList.add('old')
-    else {
-      $('.pieces').classList.remove('old')
-      $('.pieces').replaceChildren(
-        nothing ? 'Nothing was printed.' : tapeView(device.pieces, inside),
+    if (images.length === 0) return
+    let problem = ''
+    const cutsEarlyBy = offsetInput.valueAsNumber || 0
+    // The printer that the cut offset is right for.
+    const device = new VirtualPrinter({ tape, cutsEarlyBy })
+    try {
+      const { labels, highResolution, options } = makeJob()
+      $('.images').replaceChildren(
+        ...labels.map(({ width, height }, index) => {
+          const { name, image } = images[index]!
+          const item = document.createElement('li')
+          item.textContent =
+            `${name}: ${image.width} × ${image.height} pixels, ` +
+            `printed as ${width} × ${height} dots${highResolution ? ' in high resolution' : ''}`
+          return item
+        }),
       )
+      const virtual = await PTouchPrinter.open(device.connect())
+      await virtual.print(
+        labels.map(({ bitmap }) => bitmap),
+        options,
+      )
+      await virtual.close()
+    } catch (error) {
+      problem = errorText(error)
     }
+    if (id !== previews) return // something newer is on its way
+    $('.problem').textContent = problem
+    $('.pieces').classList.toggle('old', problem !== '')
+    if (!problem) $('.pieces').replaceChildren(tapeView(device.pieces, undefined))
+  }
+
+  const useImages = async (files: readonly File[]) => {
+    if (state === 'printing' || files.length === 0) return
+    const read: typeof images = []
+    for (const file of files) {
+      try {
+        read.push({ name: file.name, image: await readImage(file) })
+      } catch {
+        $('.problem').textContent = `${file.name} can’t be read as an image.`
+        return
+      }
+    }
+    images = read
+    if (images.every(({ name }) => isCutTest(name))) {
+      usualMargin ??= marginInput.value
+      marginInput.value = offsetInput.value = '0'
+    } else if (usualMargin !== undefined) {
+      marginInput.value = usualMargin
+      offsetInput.value = loadOffset()
+      usualMargin = undefined
+    }
+    refresh()
+    await preview()
   }
 
   const connect = async (kind: string) => {
@@ -160,31 +203,24 @@ export function startPlayground(
     refresh()
     say('')
     try {
-      const connection = await (kind === 'usb' ? requestUsbConnection() : requestSerialConnection())
+      const connection: PrinterConnection = await (kind === 'usb'
+        ? requestUsbConnection()
+        : requestSerialConnection())
       say('Waiting for the printer to answer…')
-      const opened = new SharedConnection(connection, (error) => {
-        if (shared !== opened) return
-        shared = undefined
-        if (state !== 'printing') say(errorText(error), true)
-        refresh()
+      printer = await PTouchPrinter.open(connection, {
+        onData: (direction, data) => log.data(direction, data),
+        onStatus: (status) => log.status(status),
+        onDisconnect: (error) => {
+          printer = undefined
+          say(errorText(error), true)
+          refresh()
+        },
       })
-      try {
-        const printer = await PTouchPrinter.open(opened.open())
-        const { model, media } = printer.status
-        await printer.close()
-        shared = opened
-        const tape = media?.tape
-        say(
-          `Connected: ${model ?? 'unknown model'}, ${media ? `${tape?.widthMm ?? media.widthCode} mm tape` : 'no tape'}.`,
-        )
-        if (tape && tapeSelect.value !== String(tape.widthMm)) {
-          tapeSelect.value = String(tape.widthMm)
-          void preview()
-        }
-      } catch (error) {
-        await opened.close().catch(() => {})
-        throw error
-      }
+      const { model, media } = printer.status
+      say(
+        `Connected: ${model ?? 'unknown model'}, ${media ? `${media.tape?.widthMm ?? media.widthCode} mm tape` : 'no tape'}.`,
+      )
+      if (media?.tape) await useTape(media.tape.widthMm)
     } catch (error) {
       const nothingPicked = error instanceof DOMException && error.name === 'NotFoundError'
       say(nothingPicked ? 'No printer was picked.' : errorText(error), true)
@@ -194,98 +230,113 @@ export function startPlayground(
     }
   }
 
+  /** Shows the labels on this tape. Says whether it was another tape before. */
+  const useTape = async (widthMm: number): Promise<boolean> => {
+    if (tapeSelect.value === String(widthMm)) return false
+    tapeSelect.value = String(widthMm)
+    await preview()
+    return true
+  }
+
   const print = async () => {
+    if (!printer) return
     state = 'printing'
+    stopping = new AbortController()
+    const { signal } = stopping
     refresh()
     say('Printing…')
-    const { error } = await start(() => {
-      if (!shared) throw new Error('The printer disconnected.')
-      return shared.open()
-    }).finished
-    run = undefined
-    state = 'idle'
-    say(error ?? 'Printed.', error !== undefined)
-    refresh()
-  }
-
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const changed = () => {
-    save(editor.state.doc.toString())
-    clearTimeout(timer)
-    timer = setTimeout(preview, delay)
-  }
-  const editor = new EditorView({
-    parent: $('.editor'),
-    doc: load() ?? EXAMPLES.find(({ id }) => id === 'hello')!.code,
-    extensions: [
-      basicSetup,
-      javascript(),
-      EditorView.lineWrapping,
-      EditorView.contentAttributes.of({ 'aria-label': 'Code' }),
-      EditorView.updateListener.of((update) => update.docChanged && changed()),
-    ],
-  })
-
-  /** One step for undo, so that nobody loses their own code. */
-  const setCode = (code: string) =>
-    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: code } })
-
-  const useImage = async (file: File) => {
-    if (state === 'printing') return
-    const message = $('.image-message')
-    message.classList.remove('bad')
     try {
-      image = await readImage(file)
-      message.textContent = `${file.name}: ${image.width} × ${image.height} pixels`
-    } catch {
-      message.textContent = `${file.name} can’t be read as an image.`
-      message.classList.add('bad')
-      return
-    }
-    // Code that already prints the image may have changes in it, so keep it.
-    if (editor.state.doc.toString().includes('getImage()')) await preview()
-    else {
-      exampleSelect.value = IMAGE_EXAMPLE.id
-      setCode(IMAGE_EXAMPLE.code)
+      await printer.refreshStatus()
+      const { widthMm } = printer.tape
+      if (await useTape(widthMm)) {
+        say(`The printer has ${widthMm} mm tape. Check the labels above, and print again.`, true)
+        return
+      }
+      const { labels, options } = makeJob()
+      await printer.print(
+        labels.map(({ bitmap }) => bitmap),
+        {
+          ...options,
+          signal,
+          onProgress: ({ index, total }) => say(`Printing label ${index + 1} of ${total}…`),
+        },
+      )
+      say(`Printed ${plural(labels.length, 'label')}.`)
+    } catch (error) {
+      if (!signal.aborted || printer?.closed !== false) say(errorText(error), true)
+      else {
+        // The last label is still inside.
+        await printer.feedAndCut().catch(() => {})
+        say('Stopped.')
+      }
+    } finally {
+      state = 'idle'
+      refresh()
     }
   }
-  fileInput.addEventListener('change', () => {
-    const file = fileInput.files?.[0]
-    if (file) void useImage(file)
-    fileInput.value = '' // so that the same file can be chosen again after a change
-  })
-  // Paste and drop work anywhere, before the editor sees them. Text still goes to the editor.
-  const take = (event: ClipboardEvent | DragEvent, data: DataTransfer | null) => {
-    const file = root.isConnected && imageFileIn(data)
-    if (!file) return
-    event.preventDefault()
-    event.stopPropagation()
-    void useImage(file)
-  }
-  document.addEventListener('paste', (event) => take(event, event.clipboardData), true)
-  document.addEventListener('drop', (event) => take(event, event.dataTransfer), true)
-  document.addEventListener('dragover', (event) => {
-    if (root.isConnected && event.dataTransfer?.types.includes('Files')) event.preventDefault()
-  })
 
-  const known = EXAMPLES.find(({ code }) => code === editor.state.doc.toString())
-  if (known) exampleSelect.value = known.id
-  else exampleSelect.selectedIndex = -1
-  exampleSelect.addEventListener('change', () => {
-    setCode(EXAMPLES.find(({ id }) => id === exampleSelect.value)!.code)
+  fileInput.addEventListener('change', () => {
+    const files = imageFilesIn(fileInput)
+    fileInput.value = '' // so that the same file can be chosen again after a change
+    void useImages(files)
   })
-  tapeSelect.addEventListener('change', preview)
+  // Paste and drop work anywhere on the page.
+  const listening = new AbortController()
+  const { signal } = listening
+  const take = (event: Event, data: DataTransfer | null) => {
+    const files = imageFilesIn(data)
+    if (files.length === 0) return
+    event.preventDefault()
+    void useImages(files)
+  }
+  document.addEventListener('paste', (event) => take(event, event.clipboardData), { signal })
+  document.addEventListener('drop', (event) => take(event, event.dataTransfer), { signal })
+  document.addEventListener(
+    'dragover',
+    (event) => {
+      if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
+    },
+    { signal },
+  )
+
+  for (const input of [tapeSelect, marginInput]) input.addEventListener('input', preview)
+  offsetInput.addEventListener('input', () => {
+    if (offsetInput.validity.valid) saveOffset(offsetInput.value)
+    void preview()
+  })
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-connect]')) {
     button.addEventListener('click', () => connect(button.dataset['connect']!))
   }
   $('[data-print]').addEventListener('click', print)
-  $('[data-stop]').addEventListener('click', () => run?.stop())
+  $('[data-stop]').addEventListener('click', () => stopping?.abort())
   $('[data-disconnect]').addEventListener('click', async () => {
-    const closing = shared
-    shared = undefined
+    const closing = printer
+    printer = undefined
     await closing?.close()
     say('Disconnected.')
     refresh()
+  })
+
+  const cutTestName = (index: number) => `cut-test-${index + 1}.png`
+  $('.files').append(
+    ...CUT_TEST.map((url, index) => {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = cutTestName(index)
+      const picture = document.createElement('img')
+      picture.src = url
+      picture.alt = `Save ${link.download}`
+      link.append(picture)
+      return link
+    }),
+  )
+  $('[data-cut-test]').addEventListener('click', async () => {
+    const files = CUT_TEST.map(async (url, index) => {
+      const data = await (await fetch(url)).blob()
+      return new File([data], cutTestName(index), { type: 'image/png' })
+    })
+    await useImages(await Promise.all(files))
+    $('.output').scrollIntoView({ block: 'center' })
   })
 
   if (!isSerialSupported() && !isUsbSupported()) {
@@ -293,21 +344,25 @@ export function startPlayground(
   }
   refresh()
   void preview()
-  return editor
-}
-
-function load(): string | undefined {
-  try {
-    return localStorage.getItem(KEY) ?? undefined
-  } catch {
-    return undefined
+  return () => {
+    listening.abort()
+    root.replaceChildren()
   }
 }
 
-function save(code: string): void {
+/** The cut offset belongs to the printer, so it stays for the next visit. */
+function loadOffset(): string {
   try {
-    localStorage.setItem(KEY, code)
+    return localStorage.getItem(KEY) ?? '0'
   } catch {
-    // The page still works. It only forgets the code on reload.
+    return '0'
+  }
+}
+
+function saveOffset(offset: string): void {
+  try {
+    localStorage.setItem(KEY, offset)
+  } catch {
+    // The page still works. It only forgets the number on reload.
   }
 }
