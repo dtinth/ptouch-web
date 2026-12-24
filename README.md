@@ -98,7 +98,7 @@ next one. These three images, for 24 mm tape, show how much:
 ![Cut test, label 3](docs/cut-test/cut-test-3.png)
 
 1. Save the images, and drop all three together on the
-   [playground](https://dtinth.github.io/ptouch-web/playground/).
+   [playground](https://dtinth.github.io/ptouch-web/playground/), while its queue is empty.
 2. Print them. The page sets the margin and the cut offset to 0 for this.
 3. On labels 2 and 3, look at the edge next to the numbers. The highest number with a bar at that edge
    is your cut offset. If the two labels differ, use the number in the middle: a cut can lean a little.

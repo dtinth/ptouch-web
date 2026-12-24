@@ -74,6 +74,7 @@ select {
   margin-top: 24px;
 }
 .problem:empty,
+.note:empty,
 .message:empty {
   display: none;
 }

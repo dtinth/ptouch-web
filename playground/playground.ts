@@ -40,7 +40,7 @@ const PAGE = `
       <li>Up to <span data-dots></span> pixels tall: one pixel is one dot, in the middle of the tape.</li>
       <li>Taller: it counts as 360 dpi, so its height is squished to half, in high resolution.</li>
       <li>Still too tall: the whole image gets smaller, until it fits.</li>
-      <li>Several images: one label each, in the order of their names.</li>
+      <li>Each image is one label, and goes to the end of the queue. Files that you add together go by name.</li>
     </ul>
   </section>
   <div class="settings">
@@ -50,8 +50,10 @@ const PAGE = `
   </div>
   <section class="output" aria-label="Tape">
     <p class="problem bad" role="alert"></p>
-    <div class="pieces">The tape shows here.</div>
+    <div class="pieces"></div>
     <ul class="images" role="status"></ul>
+    <p class="note"></p>
+    <div class="buttons"><button data-clear class="quiet" hidden>Clear the queue</button></div>
   </section>
   <section class="output" aria-label="Printer">
     <div class="buttons">
@@ -71,7 +73,7 @@ const PAGE = `
     <h2>Are the cuts in the wrong place?</h2>
     <p>Some printers always cut a little early or late. These images, for 24 mm tape, show how much.</p>
     <ol>
-      <li>Save the three images, and drop them on this page together. Or <button data-cut-test class="quiet">load them here</button>
+      <li>Save the three images, and drop them together on this page, while the queue is empty. Or <button data-cut-test class="quiet">load them here</button>
         <div class="files"></div>
       </li>
       <li>Print them. The page sets the margin and the cut offset to 0 for this.</li>
@@ -97,8 +99,9 @@ export function startPlayground(root: HTMLElement): () => void {
   marginInput.value = String(LIMITS.normal.defaultMargin)
   offsetInput.value = loadOffset()
 
+  /** The queue. */
   let images: { name: string; image: ImageBitmap }[] = []
-  /** The margin from before the cut test, while that is loaded. */
+  /** The margin from before the cut test, while the queue holds only that. */
   let usualMargin: string | undefined
   let printer: PTouchPrinter | undefined
   let state: 'idle' | 'connecting' | 'printing' = 'idle'
@@ -122,6 +125,7 @@ export function startPlayground(root: HTMLElement): () => void {
     $<HTMLButtonElement>('[data-print]').disabled = busy || images.length === 0
     $<HTMLButtonElement>('[data-disconnect]').disabled = busy
     $('[data-stop]').hidden = state !== 'printing'
+    $('[data-clear]').hidden = images.length === 0
   }
 
   /** What to print now, with every setting. */
@@ -137,12 +141,30 @@ export function startPlayground(root: HTMLElement): () => void {
     return { ...job, options: { highResolution, margin, cutOffset: offsetInput.valueAsNumber } }
   }
 
+  const noteAboutCutTest = (): string => {
+    if (usualMargin === undefined) {
+      return images.some(({ name }) => isCutTest(name))
+        ? 'The cut test needs the queue for itself. Clear the queue, and add its images again.'
+        : ''
+    }
+    const saved = loadOffset()
+    return saved === '0' || offsetInput.value !== '0'
+      ? ''
+      : `The cut test starts with a cut offset of 0. Yours, ${saved}, comes back when you clear the queue.`
+  }
+
   let previews = 0
   const preview = async () => {
     const id = ++previews
     const tape = tapeOfWidth(Number(tapeSelect.value))
     $('[data-dots]').textContent = String(tape.printableDots)
-    if (images.length === 0) return
+    $('.note').textContent = noteAboutCutTest()
+    if (images.length === 0) {
+      for (const selector of ['.images', '.problem']) $(selector).textContent = ''
+      $('.pieces').textContent = 'The tape shows here.'
+      $('.pieces').classList.remove('old')
+      return
+    }
     let problem = ''
     const cutsEarlyBy = offsetInput.valueAsNumber || 0
     // The printer that the cut offset is right for.
@@ -174,8 +196,22 @@ export function startPlayground(root: HTMLElement): () => void {
     if (!problem) $('.pieces').replaceChildren(tapeView(device.pieces, undefined))
   }
 
-  const useImages = async (files: readonly File[]) => {
-    if (state === 'printing' || files.length === 0) return
+  /** Goes with every change of the queue. */
+  const queueChanged = async () => {
+    const onlyCutTest = images.length > 0 && images.every(({ name }) => isCutTest(name))
+    if (onlyCutTest && usualMargin === undefined) {
+      usualMargin = marginInput.value
+      marginInput.value = offsetInput.value = '0'
+    } else if (!onlyCutTest && usualMargin !== undefined) {
+      marginInput.value = usualMargin
+      offsetInput.value = loadOffset()
+      usualMargin = undefined
+    }
+    refresh()
+    await preview()
+  }
+
+  const addImages = async (files: readonly File[]) => {
     const read: typeof images = []
     for (const file of files) {
       try {
@@ -185,18 +221,12 @@ export function startPlayground(root: HTMLElement): () => void {
         return
       }
     }
-    images = read
-    if (images.every(({ name }) => isCutTest(name))) {
-      usualMargin ??= marginInput.value
-      marginInput.value = offsetInput.value = '0'
-    } else if (usualMargin !== undefined) {
-      marginInput.value = usualMargin
-      offsetInput.value = loadOffset()
-      usualMargin = undefined
-    }
-    refresh()
-    await preview()
+    images = [...images, ...read]
+    await queueChanged()
   }
+  /** One after the other, so that a small image can't overtake a large one from before. */
+  let adding = Promise.resolve()
+  const useImages = (files: readonly File[]) => (adding = adding.then(() => addImages(files)))
 
   const connect = async (kind: string) => {
     state = 'connecting'
@@ -301,13 +331,17 @@ export function startPlayground(root: HTMLElement): () => void {
 
   for (const input of [tapeSelect, marginInput]) input.addEventListener('input', preview)
   offsetInput.addEventListener('input', () => {
-    if (offsetInput.validity.valid) saveOffset(offsetInput.value)
+    if (offsetInput.validity.valid && offsetInput.value !== '') saveOffset(offsetInput.value)
     void preview()
   })
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-connect]')) {
     button.addEventListener('click', () => connect(button.dataset['connect']!))
   }
   $('[data-print]').addEventListener('click', print)
+  $('[data-clear]').addEventListener('click', () => {
+    images = []
+    void queueChanged()
+  })
   $('[data-stop]').addEventListener('click', () => stopping?.abort())
   $('[data-disconnect]').addEventListener('click', async () => {
     const closing = printer

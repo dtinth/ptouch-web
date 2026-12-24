@@ -211,7 +211,7 @@ describe('the page', () => {
     const good = await pngFile(framed(300, 100), 'good.png')
     drop(good)
     await shows('46.3 mm')
-    drop(good, new File(['nothing'], 'broken.png', { type: 'image/png' }))
+    drop(good, new File(['nothing'], 'broken.png', { type: 'image/png' })) // neither is added
     await vi.waitFor(() => {
       expect(text('.problem')).toBe('broken.png can’t be read as an image.')
     })
@@ -308,27 +308,77 @@ describe('the page', () => {
     expect(input('[data-offset]').value).toBe('5')
   })
 
+  const settings = () => ['[data-margin]', '[data-offset]'].map((name) => input(name).value)
+  const names = () => items().map((item) => item.split(':')[0])
+
+  it('adds to the queue, until it is cleared', async () => {
+    const paste = (file: File) => {
+      const event = { clipboardData: transfer(file), bubbles: true, cancelable: true }
+      document.body.dispatchEvent(new ClipboardEvent('paste', event))
+    }
+    expect(button('[data-clear]').hidden).toBe(true)
+    // All at once: the order stays, although the first image takes longer to read.
+    paste(await pngFile(framed(3000, 1000, 24), 'z.png'))
+    drop(await pngFile(framed(300, 100), 'c.png'), await pngFile(framed(300, 100), 'b.png'))
+    input('input[type=file]').files = transfer(await pngFile(framed(300, 100), 'a.png')).files
+    input('input[type=file]').dispatchEvent(new Event('change'))
+    await vi.waitFor(() => expect(names()).toEqual(['z.png', 'b.png', 'c.png', 'a.png']))
+    await vi.waitFor(() => expect(root.querySelectorAll('.pieces figure')).toHaveLength(5))
+
+    button('[data-clear]').click()
+    await vi.waitFor(() => expect(text('.pieces')).toBe('The tape shows here.'))
+    expect(items()).toEqual([])
+    expect(button('[data-clear]').hidden).toBe(true)
+    drop(await pngFile(framed(300, 100), 'new.png'))
+    await shows('46.3 mm')
+    expect(names()).toEqual(['new.png'])
+  })
+
   it('sets the numbers for the cut test, and puts them back', async () => {
     set('[data-margin]', '20')
     set('[data-offset]', '3')
     button('[data-cut-test]').click()
     await vi.waitFor(() => expect(items()).toHaveLength(3))
-    const settings = () => ['[data-margin]', '[data-offset]'].map((name) => input(name).value)
     expect(settings()).toEqual(['0', '0'])
+    expect(text('.note')).toMatch(/Yours, 3, comes back/)
     expect([...root.querySelectorAll('.files a')].map((a) => a.getAttribute('download'))).toEqual([
       'cut-test-1.png',
       'cut-test-2.png',
       'cut-test-3.png',
     ])
 
+    // More of the same doesn't touch a new offset.
     set('[data-offset]', '5')
-    drop(await pngFile(framed(300, 100), 'mine.png'))
-    await vi.waitFor(() => expect(items()).toHaveLength(1))
+    expect(text('.note')).toBe('')
+    drop(...(await cutTestFiles()))
+    await vi.waitFor(() => expect(items()).toHaveLength(6))
+    expect(settings()).toEqual(['0', '5'])
+
+    button('[data-clear]').click()
+    await vi.waitFor(() => expect(items()).toHaveLength(0))
     expect(settings()).toEqual(['20', '5'])
 
     // The offset belongs to the printer, so the page still has it next time.
     stop()
     stop = startPlayground(root)
     expect(settings()).toEqual(['14', '5'])
+  })
+
+  it('leaves the numbers alone when the cut test is not alone', async () => {
+    set('[data-offset]', '5')
+    drop(await pngFile(framed(300, 100), 'mine.png'))
+    await vi.waitFor(() => expect(items()).toHaveLength(1))
+    drop(...(await cutTestFiles()))
+    await vi.waitFor(() => expect(items()).toHaveLength(4))
+    expect(settings()).toEqual(['14', '5'])
+    expect(text('.note')).toMatch(/needs the queue for itself/)
+
+    button('[data-clear]').click()
+    drop(...(await cutTestFiles()))
+    await vi.waitFor(() => expect(settings()).toEqual(['0', '0']))
+    drop(await pngFile(framed(300, 100), 'mine.png'))
+    await vi.waitFor(() => expect(items()).toHaveLength(4))
+    expect(settings()).toEqual(['14', '5'])
+    expect(text('.note')).toMatch(/needs the queue for itself/)
   })
 })
