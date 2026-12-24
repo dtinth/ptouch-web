@@ -7,7 +7,7 @@ import {
   PTouchPrinter,
   tapeOfWidth,
 } from '../../src/index.ts'
-import { StatusReader } from '../../src/protocol/index.ts'
+import { encodePages, encodeReset, StatusReader } from '../../src/protocol/index.ts'
 import { VirtualPrinter, type VirtualPrinterOptions } from '../../src/virtual/index.ts'
 import { blank, hex, noise, RECORDED_PRINT } from './fixtures.ts'
 
@@ -344,6 +344,21 @@ describe('faults', () => {
     expect((await failure(printer.print(labels[0]!))).code).toBe('cutter-jam')
   })
 
+  it.each([true, false])(
+    'can stop anywhere in the raster data: the next job clears it (compress: %s)',
+    async (compress) => {
+      const [page] = encodePages([noise(400, 128)], { tape: tapeOfWidth(24), compress })
+      // Longer than a line, so every place in one.
+      for (let length = 4096; length < 4096 + 24; length++) {
+        const { device, printer } = await setup()
+        device.receive(encodeReset())
+        device.receive(page!.subarray(0, length))
+        await printer.print(labels[1]!)
+        expect(printed(device), `after ${length} bytes`).toEqual([[null], [labels[1]]])
+      }
+    },
+  )
+
   it('gives up when the printer never reports the end', async () => {
     const device = new VirtualPrinter()
     const printer = await PTouchPrinter.open(device.connect())
@@ -400,6 +415,25 @@ describe('the end of the connection', () => {
     await printer.close()
     expect((await job).code).toBe('disconnected')
     expect(onDisconnect).not.toHaveBeenCalled()
+  })
+
+  it('says where to go on when the connection ends while a label is sent', async () => {
+    const device = new VirtualPrinter()
+    const connection = device.connect()
+    let pages = 0
+    const printer = await PTouchPrinter.open({
+      ...connection,
+      write: async (data) => {
+        // The second label hangs on its way out.
+        if (data.length > 200 && ++pages === 2) {
+          device.disconnect()
+          return new Promise(() => {})
+        }
+        return connection.write(data)
+      },
+    })
+    const error = await failure(printer.print(labels))
+    expect(error).toMatchObject({ code: 'disconnected', resumeFrom: 0 })
   })
 
   it('reports a write that fails', async () => {

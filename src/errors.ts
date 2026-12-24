@@ -4,7 +4,7 @@ export type PTouchErrorCode =
   | PrinterFault
   /** The connection couldn't be opened. */
   | 'open-failed'
-  /** The connection opened, but the printer didn't answer. */
+  /** The connection is open, but the printer doesn't answer or doesn't take data. */
   | 'no-response'
   /** The connection was lost, or it was closed while something was still running. */
   | 'disconnected'

@@ -8,7 +8,10 @@ export interface PrinterConnection {
    * the connection is lost. It is read once. Node.js streams and web `ReadableStream`s both fit.
    */
   readonly incoming: AsyncIterable<Uint8Array>
-  /** Sends bytes. The promise settles once they have been handed over. */
+  /**
+   * Sends bytes. The promise settles once they have been handed over. The next call can come before
+   * that, for example after a printer error: then its bytes must go out after these.
+   */
   write(data: Uint8Array): Promise<void>
   /** Closes the connection and ends {@link incoming}. */
   close(): Promise<void>

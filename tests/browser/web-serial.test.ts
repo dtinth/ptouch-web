@@ -47,6 +47,36 @@ it('prints a canvas batch on the port that the person picks', async () => {
   expect(port.closed).toBe(1)
 })
 
+it('starts a retry clean after a fault in the middle of a label', async () => {
+  const device = new VirtualPrinter()
+  const port = new FakeSerialPort(device)
+  const received: number[] = []
+  const receive = device.receive.bind(device)
+  vi.spyOn(device, 'receive').mockImplementation((data) => {
+    received.push(data.length)
+    receive(data)
+  })
+  const printer = await PTouchPrinter.open(await openSerialConnection(port.asPort()))
+  port.writeDelay = 30
+  received.length = 0
+  const label = {
+    width: 1500,
+    height: 128,
+    data: Uint8Array.from({ length: 1500 * 128 }, (_, i) => (i * 7919 + (i >> 5)) & 1),
+  }
+  const job = failure(printer.print(label, { compress: false }))
+  await vi.waitFor(() => expect(received).toContain(4096))
+  device.break('cover-open')
+  expect((await job).code).toBe('cover-open')
+  device.repair()
+  await printer.refreshStatus()
+  // Of seven parts, the one that was under way still came. The rest didn't.
+  expect(received.filter((length) => length === 4096)).toHaveLength(2)
+  await printer.print(label, { compress: false })
+  expect(device.pieces.at(-1)?.segments[0]?.label).toEqual(label)
+  expect(device.violations).toEqual([])
+})
+
 it('can open the same port again after closing', async () => {
   const port = new FakeSerialPort(new VirtualPrinter())
   for (let i = 1; i <= 2; i++) {

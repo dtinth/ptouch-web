@@ -148,6 +148,9 @@ Safari and every browser on iPhone and iPad can't do either. The page must use H
 
 **USB**
 
+- It hasn't been tried on a real printer yet.
+- Over the cable, the printer isn't in the list of serial ports. Use `requestUsbConnection()`, or
+  **Connect over USB** in the playground.
 - The system's own printer driver may hold the printer. On a Mac, remove it from Printers & Scanners.
 - Windows needs the WinUSB driver.
 

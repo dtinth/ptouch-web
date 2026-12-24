@@ -14,8 +14,6 @@ export const USB_PRODUCT_IDS = {
 const NO_RESPONSE_HINT =
   'Unplug the USB cable, turn the printer off and on, and plug the cable in again.'
 
-/** Bytes per transfer. Small enough that a problem shows up before a long label has been sent. */
-const WRITE_SIZE = 4096
 /** The printer answers a read at once with nothing when it has nothing to say. */
 const IDLE_DELAY = 50
 
@@ -54,8 +52,8 @@ export async function openUsbConnection(device: USBDevice): Promise<PrinterConne
 
 interface Endpoints {
   interfaceNumber: number
-  input: number
-  output: number
+  input: USBEndpoint
+  output: USBEndpoint
 }
 
 function findEndpoints(device: USBDevice): Endpoints {
@@ -63,9 +61,7 @@ function findEndpoints(device: USBDevice): Endpoints {
     const bulk = alternate.endpoints.filter((endpoint) => endpoint.type === 'bulk')
     const input = bulk.find((endpoint) => endpoint.direction === 'in')
     const output = bulk.find((endpoint) => endpoint.direction === 'out')
-    if (input && output) {
-      return { interfaceNumber, input: input.endpointNumber, output: output.endpointNumber }
-    }
+    if (input && output) return { interfaceNumber, input, output }
   }
   throw new PTouchError('open-failed', "This USB device isn't a printer that takes raster data.")
 }
@@ -75,6 +71,8 @@ class UsbConnection implements PrinterConnection {
   readonly noResponseHint = NO_RESPONSE_HINT
   readonly #device: USBDevice
   readonly #endpoints: Endpoints
+  /** Settles when everything that was written so far is sent, or has failed. */
+  #sent: Promise<void> = Promise.resolve()
   #closed: Promise<void> | undefined
 
   constructor(device: USBDevice, endpoints: Endpoints) {
@@ -83,16 +81,26 @@ class UsbConnection implements PrinterConnection {
     this.incoming = this.#read()
   }
 
-  async write(data: Uint8Array): Promise<void> {
-    const { output } = this.#endpoints
+  // A queue, and not a WritableStream: that ends for good after one failed write, but a stalled
+  // endpoint works again once it is cleared.
+  write(data: Uint8Array): Promise<void> {
+    const writing = this.#sent.then(() => this.#transfer(data))
+    this.#sent = writing.catch(() => {})
+    return writing
+  }
+
+  async #transfer(data: Uint8Array): Promise<void> {
+    const { endpointNumber } = this.#endpoints.output
     for (let offset = 0; offset < data.length;) {
-      const part = data.slice(offset, offset + WRITE_SIZE)
-      const result = await this.#device.transferOut(output, part)
-      if (result.status !== 'ok') {
-        await this.#device.clearHalt('out', output)
-        throw new Error(`The USB transfer failed: ${result.status}`)
+      const { status, bytesWritten } = await this.#device.transferOut(
+        endpointNumber,
+        data.slice(offset),
+      )
+      if (status !== 'ok') {
+        await this.#device.clearHalt('out', endpointNumber)
+        throw new PTouchError('no-response', `The printer refused the data (${status}). Try again.`)
       }
-      offset += result.bytesWritten
+      offset += bytesWritten
     }
   }
 
@@ -102,11 +110,12 @@ class UsbConnection implements PrinterConnection {
   }
 
   async *#read(): AsyncGenerator<Uint8Array> {
-    const { input } = this.#endpoints
+    const { endpointNumber, packetSize } = this.#endpoints.input
     while (!this.#closed) {
       try {
-        const { data, status } = await this.#device.transferIn(input, 64)
-        if (status === 'stall') await this.#device.clearHalt('in', input)
+        // Anything shorter than a packet could be too short for what the printer sends.
+        const { data, status } = await this.#device.transferIn(endpointNumber, packetSize)
+        if (status !== 'ok') await this.#device.clearHalt('in', endpointNumber)
         if (data && data.byteLength > 0) {
           yield new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
         } else {

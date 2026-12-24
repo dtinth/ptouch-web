@@ -303,7 +303,12 @@ export class VirtualPrinter {
     let line = data
     if (this.#settings.compressed) {
       if (data.length > LINE_BYTES + 1) this.violations.push(`G has ${data.length} bytes`)
-      line = unpackBits(data)
+      try {
+        line = unpackBits(data)
+      } catch {
+        this.violations.push('G has broken PackBits data')
+        line = new Uint8Array(LINE_BYTES)
+      }
     }
     if (line.length !== LINE_BYTES) this.violations.push(`A raster line has ${line.length} bytes`)
     // "The remainder is filled with 0 data", and "the excess is cut off".

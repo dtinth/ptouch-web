@@ -1,5 +1,5 @@
 import type { PrinterConnection } from './connection.ts'
-import { faultError, PTouchError, type PTouchErrorOptions } from './errors.ts'
+import { faultError, PTouchError } from './errors.ts'
 import type { Bitmap } from './protocol/bitmap.ts'
 import { requestStatus } from './protocol/commands.ts'
 import {
@@ -45,6 +45,12 @@ export interface PrintOptions extends LabelOptions {
 
 /** Silence that is still normal while a label prints: a long label can take over a minute. */
 const printTimeout = (columns: number): number => 30_000 + columns * 20
+
+/**
+ * How much to hand to the connection at a time. What it has can't be taken back, so this is what a
+ * printer still gets after an error.
+ */
+const PART_SIZE = 4096
 
 /** How long to wait for the last message about a label after "printing completed". */
 const SETTLE_TIMEOUT = 2_000
@@ -127,8 +133,8 @@ export class PTouchPrinter {
   feedAndCut(): Promise<void> {
     return this.#exclusive(async () => {
       const tape = await this.#prepare()
-      await this.#send(encodeFeedAndCut(tape), printTimeout(0), {})
-      await this.#waitForPage(printTimeout(0), {})
+      await this.#send(encodeFeedAndCut(tape), printTimeout(0))
+      await this.#waitForPage(printTimeout(0))
     })
   }
 
@@ -157,22 +163,22 @@ export class PTouchPrinter {
     let resumeFrom = 0
     for (const [index, label] of labels.entries()) {
       if (signal?.aborted) {
-        await this.#send(encodeReset(), printTimeout(0), {})
+        await this.#send(encodeReset(), printTimeout(0))
         signal.throwIfAborted()
       }
       const timeout = printTimeout(label.width)
-      const context = (): PTouchErrorOptions => ({ resumeFrom })
       onProgress?.({ index, total, state: 'sending' })
-      await this.#send(pages.next().value!, timeout, context())
-      await this.#waitForPage(timeout, context(), () => {
-        resumeFrom = endsLate ? Math.max(0, index - 1) : index
-        onProgress?.({ index, total, state: 'printing' })
-      }).catch((error: unknown) => {
-        // The label may have started since `context()` ran, so give the newest position.
+      try {
+        await this.#send(pages.next().value!, timeout)
+        await this.#waitForPage(timeout, () => {
+          resumeFrom = endsLate ? Math.max(0, index - 1) : index
+          onProgress?.({ index, total, state: 'printing' })
+        })
+      } catch (error) {
         if (!(error instanceof PTouchError)) throw error
         const { cause, status } = error
         throw new PTouchError(error.code, error.message, { cause, status, resumeFrom })
-      })
+      }
       onProgress?.({ index, total, state: 'done' })
     }
   }
@@ -203,32 +209,34 @@ export class PTouchPrinter {
       this.#receivedBytes > 0
         ? "Something answered, but not with a P-touch printer's status."
         : "The connection opened, but the printer didn't answer."
-    const hint = this.#connection.noResponseHint
-    throw new PTouchError('no-response', hint ? `${message} ${hint}` : message)
+    throw this.#noResponse(message)
   }
 
   /** Sends one page. Stops early if the printer reports a problem before it has taken everything. */
-  async #send(data: Uint8Array, timeout: number, context: PTouchErrorOptions): Promise<void> {
+  async #send(data: Uint8Array, timeout: number): Promise<void> {
     let finished = false
-    const writing = this.#write(data, timeout).finally(() => {
+    const progress = { stopped: false }
+    const writing = this.#write(data, timeout, progress).finally(() => {
       finished = true
       this.#wake?.()
     })
-    writing.catch(() => {}) // reported below, unless a printer fault is reported first
-    while (!finished) {
-      const failed = this.#inbox.find((status) => failureOf(status))
-      if (failed) throw failureOf(failed, context)
-      await this.#sleep(timeout)
+    writing.catch(() => {}) // reported below, unless something else is reported first
+    try {
+      while (!finished) {
+        const failed = this.#inbox.find((status) => failureOf(status))
+        if (failed) throw failureOf(failed)
+        if (this.#ended) throw this.#ended
+        await this.#sleep(timeout)
+      }
+      await writing
+    } finally {
+      // The rest of a failed label must not end up in the next job.
+      progress.stopped = true
     }
-    await writing
   }
 
   /** Waits until the printer has printed a page and can take the next one. */
-  async #waitForPage(
-    timeout: number,
-    context: PTouchErrorOptions,
-    onPrinting?: () => void,
-  ): Promise<void> {
+  async #waitForPage(timeout: number, onPrinting?: () => void): Promise<void> {
     let printing = false
     let completed = false
     while (true) {
@@ -238,10 +246,9 @@ export class PTouchPrinter {
         throw new PTouchError(
           'no-response',
           "The printer took the label but didn't report that it was printed.",
-          context,
         )
       }
-      const failure = failureOf(status, context)
+      const failure = failureOf(status)
       if (failure) throw failure
       if (status.type === 'printing-completed') completed = true
       if (status.type !== 'phase-change') continue
@@ -254,13 +261,24 @@ export class PTouchPrinter {
     }
   }
 
-  async #write(data: Uint8Array, timeout: number): Promise<void> {
+  /** Sends data in parts, until `progress` says to stop. `timeout` is for each part. */
+  async #write(
+    data: Uint8Array,
+    timeout: number,
+    progress: { readonly stopped: boolean } = { stopped: false },
+  ): Promise<void> {
+    for (let offset = 0; offset < data.length && !progress.stopped; offset += PART_SIZE) {
+      await this.#writePart(data.subarray(offset, offset + PART_SIZE), timeout)
+    }
+  }
+
+  async #writePart(data: Uint8Array, timeout: number): Promise<void> {
     if (this.#ended) throw this.#ended
     this.#options.onData?.('out', data)
     let timer: ReturnType<typeof setTimeout> | undefined
     const timedOut = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        reject(new PTouchError('no-response', 'The printer stopped taking data.'))
+        reject(this.#noResponse('The printer stopped taking data.'))
       }, timeout)
     })
     try {
@@ -273,6 +291,11 @@ export class PTouchPrinter {
     } finally {
       clearTimeout(timer)
     }
+  }
+
+  #noResponse(message: string): PTouchError {
+    const hint = this.#connection.noResponseHint
+    return new PTouchError('no-response', hint ? `${message} ${hint}` : message)
   }
 
   /** The next message, or `undefined` if none comes in time. Throws if the connection ends. */
@@ -355,11 +378,8 @@ function usableTape(status: PrinterStatus): Tape {
 }
 
 /** The error that a status message stands for, if it stands for one. */
-function failureOf(
-  status: PrinterStatus,
-  context: PTouchErrorOptions = {},
-): PTouchError | undefined {
-  const options = { ...context, status }
+function failureOf(status: PrinterStatus): PTouchError | undefined {
+  const options = { status }
   if (status.type === 'turned-off') {
     return new PTouchError('turned-off', 'The printer was turned off.', options)
   }

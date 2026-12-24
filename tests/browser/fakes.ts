@@ -1,5 +1,6 @@
 import type { VirtualPrinter } from '../../src/virtual/index.ts'
 
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 const networkError = (message: string) => new DOMException(message, 'NetworkError')
 
 /** A `SerialPort` with a virtual printer behind it. It follows the Web Serial specification. */
@@ -12,6 +13,8 @@ export class FakeSerialPort {
   openErrors: Error[] = []
   /** Makes writes hang, as on a dead Bluetooth link. */
   stuck = false
+  /** How long each write takes, in milliseconds. */
+  writeDelay = 0
   readonly #printer: VirtualPrinter
   #incoming: ReadableStreamDefaultController<Uint8Array> | undefined
 
@@ -31,8 +34,9 @@ export class FakeSerialPort {
     this.opened++
     this.#openReadable()
     this.writable = new WritableStream({
-      write: (chunk) => {
+      write: async (chunk) => {
         if (this.stuck) return new Promise(() => {})
+        if (this.writeDelay > 0) await sleep(this.writeDelay)
         this.#printer.receive(chunk)
       },
     })
@@ -87,6 +91,13 @@ export class FakeUsbDevice {
   /** Results that come before the printer's own. */
   reads: { status: USBTransferStatus; data?: DataView }[] = []
   writeStatus: USBTransferStatus = 'ok'
+  /** How long each transfer to the printer takes, in milliseconds. */
+  writeDelay = 0
+  /** Makes transfers to the printer hang, as when it takes no more data. */
+  stuck = false
+  /** Transfers to the printer that are under way at the same time. */
+  underWay = 0
+  mostUnderWay = 0
   /** The most that one transfer takes. */
   writeLimit = Infinity
   claimError: Error | undefined
@@ -95,6 +106,8 @@ export class FakeUsbDevice {
   #incoming: AsyncIterator<Uint8Array> | undefined
   #next: Promise<IteratorResult<Uint8Array>> | undefined
   #abort: ((error: Error) => void) | undefined
+  #releaseWrite: (() => void) | undefined
+  #abortWrite: ((error: Error) => void) | undefined
 
   constructor(printer: VirtualPrinter, interfaces: unknown = PRINTER_INTERFACES) {
     this.#printer = printer
@@ -121,11 +134,13 @@ export class FakeUsbDevice {
 
   async close(): Promise<void> {
     this.opened = false
-    this.#abort?.(new DOMException('The device was closed.', 'AbortError'))
+    for (const abort of [this.#abort, this.#abortWrite]) {
+      abort?.(new DOMException('The device was closed.', 'AbortError'))
+    }
   }
 
   async transferIn(endpoint: number, length: number): Promise<unknown> {
-    if (endpoint !== 1 || length !== 64) throw new Error('Wrong read')
+    if (endpoint !== 1 || length !== PACKET_SIZE) throw new Error('Wrong read')
     const read = this.reads.shift()
     if (read) return read
     // Like the printer, answer with nothing when there is nothing to say.
@@ -146,11 +161,29 @@ export class FakeUsbDevice {
 
   async transferOut(endpoint: number, data: Uint8Array): Promise<unknown> {
     if (endpoint !== 2) throw new Error('Wrong write')
-    if (this.writeStatus !== 'ok') return { status: this.writeStatus, bytesWritten: 0 }
-    const taken = data.subarray(0, this.writeLimit)
-    this.transfers.push(taken.length)
-    this.#printer.receive(taken)
-    return { status: 'ok', bytesWritten: taken.length }
+    this.mostUnderWay = Math.max(this.mostUnderWay, ++this.underWay)
+    try {
+      if (this.stuck) {
+        await new Promise<void>((resolve, reject) => {
+          this.#releaseWrite = resolve
+          this.#abortWrite = reject
+        })
+      }
+      if (this.writeDelay > 0) await sleep(this.writeDelay)
+      if (!this.opened) throw new DOMException('The device was closed.', 'AbortError')
+      if (this.writeStatus !== 'ok') return { status: this.writeStatus, bytesWritten: 0 }
+      const taken = data.subarray(0, this.writeLimit)
+      this.transfers.push(taken.length)
+      this.#printer.receive(taken)
+      return { status: 'ok', bytesWritten: taken.length }
+    } finally {
+      this.underWay--
+    }
+  }
+
+  /** Lets a transfer that hangs go on. */
+  release(): void {
+    this.#releaseWrite?.()
   }
 
   async clearHalt(direction: string, endpoint: number): Promise<void> {
@@ -158,10 +191,12 @@ export class FakeUsbDevice {
   }
 }
 
+const PACKET_SIZE = 64
 const endpoint = (type: string, direction: string, endpointNumber: number) => ({
   type,
   direction,
   endpointNumber,
+  packetSize: PACKET_SIZE,
 })
 
 /** From Appendix A of Brother's manual, behind an interface that has nothing to do with printing. */
